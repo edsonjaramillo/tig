@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "tig",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun compile --production --trim ./src/index.ts --outfile ~/.local/bin/newtig",
+    "check": "bun run typecheck && bun run lint && oxfmt --check && bun run knip && bun run test",
+    "dev": "bun run ./src/index.ts",
+    "format": "oxfmt",
+    "knip": "knip",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "prepare": "effect-tsgo patch --no-typescript --oxlint --tsrs",
+    "test": "vitest run",
+    "typecheck": "tsrs --noEmit"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.2.1",
+    "@optique/core": "^1.4.0",
+    "@optique/run": "^1.4.0",
+    "@optique/standard-schema": "^1.4.0",
+    "@timmo001/effect-gh": "^1.0.2",
+    "effect": "4.2.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.3.0",
+    "@effect/tsgo": "^0.79.0",
+    "@effect/vitest": "4.2.1",
+    "@optique/testing": "^1.4.0",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "knip": "^6.59.0",
+    "oxfmt": "^0.85.0",
+    "oxlint": "1.98.0",
+    "tsrs": "7.1.0",
+    "vitest": "^5"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.5.0"
+    }
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

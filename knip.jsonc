@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  // Knip flags an ignore once it's no longer needed; fail so it gets removed.
+  "treatConfigHintsAsErrors": true,
+  "ignoreDependencies": [
+    // Language service plugin name in tsconfig.json, provided by @effect/tsgo.
+    "@effect/language-service",
+    // Installed for the remake but not used yet. Delete each line on first use.
+    "@optique/standard-schema",
+    "@timmo001/effect-gh",
+  ],
+  // `bun compile` is a bun subcommand, not a binary.
+  "ignoreBinaries": ["compile"],
+}
