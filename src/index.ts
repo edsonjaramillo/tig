@@ -13,6 +13,7 @@ import { keepApply } from "./commands/keep-apply";
 import { keepList } from "./commands/keep-list";
 import { keepRun } from "./commands/keep-run";
 import { keepStatus } from "./commands/keep-status";
+import { repoClone } from "./commands/repo-clone";
 import { repoCreate } from "./commands/repo-create";
 import { layer as GitLayer } from "./services/git";
 import { layer as GitHubLayer } from "./services/github";
@@ -40,6 +41,10 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* keepRun(invocation);
     case "repo create":
       return yield* repoCreate(invocation);
+    case "repo clone": {
+      const [repo, directory] = invocation.target;
+      return yield* repoClone({ repo, directory, ssh: invocation.ssh });
+    }
   }
 });
 

@@ -1,12 +1,9 @@
 import { Console, Effect, FileSystem, Path, Result } from "effect";
 
-import { parseRepo } from "../keep/remote";
+import { isRepoName, parseRepo } from "../keep/remote";
 import { Git } from "../services/git";
 import { GitHubAccount } from "../services/github";
 import { CommandError } from "./failure";
-
-const isValidName = (name: string): boolean =>
-  /^[A-Za-z0-9._-]+$/.test(name) && name !== "." && name !== ".." && !name.endsWith(".git");
 
 /** Refuses what would fail halfway, before anything is created. */
 const checkCheckout = Effect.fnUntraced(function* (dir: string, push: boolean) {
@@ -48,7 +45,7 @@ export const repoCreate = Effect.fnUntraced(function* (options: {
   const github = yield* GitHubAccount;
   const dir = path.resolve(".");
   const name = options.name ?? path.basename(dir);
-  if (!isValidName(name)) {
+  if (!isRepoName(name)) {
     return yield* CommandError.make({
       message: `invalid repo name "${name}": use letters, digits, ".", "-" and "_", without an owner or .git`,
     });

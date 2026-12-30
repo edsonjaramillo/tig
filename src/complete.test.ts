@@ -6,7 +6,8 @@ import { BunServices } from "@effect/platform-bun";
 import { afterEach, beforeEach, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import { completeRepos } from "./complete";
+import { completeOwnRepos, completeRepos } from "./complete";
+import { GitHubAccount } from "./services/github";
 
 let root = "";
 beforeEach(() => {
@@ -57,4 +58,28 @@ it.effect.each([
     });
     expect(found).toEqual([]);
   }).pipe(Effect.provide(BunServices.layer)),
+);
+
+it.effect.each([
+  ["everything", "", ["me/tig", "me/api"]],
+  ["full names", "me/t", ["me/tig"]],
+  ["names alone", "a", ["api"]],
+  ["nothing of others", "you/", []],
+] as const)("completes own repos: %s", ([, prefix, expected]) =>
+  Effect.gen(function* () {
+    const found = yield* completeOwnRepos(prefix);
+    expect(found.map(({ text }) => text)).toEqual(expected);
+  }).pipe(
+    Effect.provideService(
+      GitHubAccount,
+      GitHubAccount.of({
+        createRepo: () => Effect.die("not used"),
+        ownName: () => Effect.die("not used"),
+        ownRepos: Effect.succeed([
+          { name: "me/tig", description: "" },
+          { name: "me/api", description: "An API" },
+        ]),
+      }),
+    ),
+  ),
 );

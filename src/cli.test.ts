@@ -54,6 +54,12 @@ it.each([
     ["repo", "create", "x", "--private", "--push"],
     { command: "repo create", name: "x", private: true, push: true },
   ],
+  [["repo", "clone", "a/b"], { command: "repo clone", target: ["a/b", undefined], ssh: false }],
+  [
+    ["repo", "clone", "--ssh", "b", "/nowhere/b"],
+    { command: "repo clone", target: ["b", "/nowhere/b"], ssh: true },
+  ],
+  [["repo", "clone", "b", "c", "--ssh"], { command: "repo clone", target: ["b", "c"], ssh: true }],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
@@ -72,6 +78,7 @@ it.each([
   [["keep", "run", "tig", "--"]],
   [["keep", "run", "tig", "--", "--"]],
   [["repo", "create", "a", "b"]],
+  [["repo", "clone"]],
   [["bogus"]],
   [[]],
 ])("exits 1 for %j", async (args) => {

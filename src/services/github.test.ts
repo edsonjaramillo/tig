@@ -4,7 +4,7 @@ import { layerHttpClient } from "@timmo001/effect-gh";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { createRepo } from "./github";
+import { createRepo, fetchOwnRepos, ownName } from "./github";
 
 const repoBody = (fullName: string) => ({
   full_name: fullName,
@@ -103,5 +103,56 @@ it.effect.each([
       Effect.flip,
     );
     expect(error.message).toBe(message);
+  }),
+);
+
+it.effect("lists every page of the account's own repos, without archived ones", () =>
+  Effect.gen(function* () {
+    const urls: Array<URL> = [];
+    const client = HttpClient.make((request, url) => {
+      urls.push(url);
+      const isFirst = urls.length === 1;
+      const body = isFirst
+        ? [
+            { full_name: "alice/new", description: "Newest", archived: false },
+            { full_name: "alice/old", description: null, archived: true },
+          ]
+        : [{ full_name: "alice/last", description: null, archived: false }];
+      const headers: Record<string, string> = isFirst
+        ? { link: '<https://ghe.test/api/v3/user/repos?page=2>; rel="next"' }
+        : {};
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, new Response(JSON.stringify(body), { headers })),
+      );
+    });
+    const repos = yield* fetchOwnRepos("ghe.test").pipe(
+      Effect.provide(
+        layerHttpClient({
+          token: Redacted.make("secret"),
+          baseUrl: "https://ghe.test/api/v3",
+        }).pipe(
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+          Layer.provide(BunServices.layer),
+        ),
+      ),
+    );
+    expect(repos).toEqual([
+      { name: "ghe.test/alice/new", description: "Newest" },
+      { name: "ghe.test/alice/last", description: "" },
+    ]);
+    expect(urls.map(({ href }) => href)).toEqual([
+      "https://ghe.test/api/v3/user/repos?affiliation=owner&sort=pushed&per_page=100",
+      "https://ghe.test/api/v3/user/repos?page=2",
+    ]);
+  }),
+);
+
+it.effect("adds the account to a name", () =>
+  Effect.gen(function* () {
+    const { layer } = fakeApi(notFound);
+    const names = yield* Effect.all([ownName("github.com", "x"), ownName("ghe.test", "x")], {
+      concurrency: 1,
+    }).pipe(Effect.provide(layer));
+    expect(names).toEqual(["alice/x", "ghe.test/alice/x"]);
   }),
 );

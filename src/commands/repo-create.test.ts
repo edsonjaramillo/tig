@@ -26,6 +26,8 @@ const setup = () => {
         created.push(options);
         return { host: "github.com", path: `alice/${options.name}` };
       }),
+    ownName: () => Effect.die("not used"),
+    ownRepos: Effect.die("not used"),
   });
   const create = (options: Partial<Parameters<typeof repoCreate>[0]> = {}, cwd = dir) =>
     Effect.suspend(() => {

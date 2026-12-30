@@ -16,6 +16,9 @@ interface ParsedRepo {
 const SCP_LIKE = /^(?:[^@/:\s]+@)([^@/:\s]+):(\S+)$/;
 const SEGMENT = /^(?!\.{1,2}$)[\w.-]+$/;
 
+/** Whether this is the name of a repo alone, without an owner or `.git`. */
+export const isRepoName = (name: string): boolean => SEGMENT.test(name) && !name.endsWith(".git");
+
 const cleanPath = (path: string): string =>
   path
     .replaceAll(/^\/+|\/+$/g, "")

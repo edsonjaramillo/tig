@@ -1,4 +1,4 @@
-import { merge, object, or } from "@optique/core/constructs";
+import { merge, object, or, seq } from "@optique/core/constructs";
 import { message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue, Parser } from "@optique/core/parser";
@@ -7,7 +7,7 @@ import { choice, integer, string, withSuggestions } from "@optique/core/valuepar
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
-import { suggestRepos } from "./complete";
+import { suggestOwnRepos, suggestRepos } from "./complete";
 
 const configCommand = command(
   "config",
@@ -261,6 +261,33 @@ const repoCommand = command(
         description: message`Create a GitHub repo for the current checkout and set it as origin.`,
         showUsage: true,
       },
+    ),
+    command(
+      "clone",
+      object({
+        command: constant("repo clone"),
+        ssh: option("--ssh", {
+          description: message`Use SSH instead of HTTPS, unless REPO is a URL.`,
+        }),
+        // In order, so that directories aren't suggested before there is a repo.
+        target: seq(
+          argument(
+            withSuggestions(string({ metavar: "REPO" }), {
+              mode: "async",
+              suggest: suggestOwnRepos,
+            }),
+            {
+              description: message`One of your repos by name, or any owner/repo, host/owner/repo or URL.`,
+            },
+          ),
+          optional(
+            argument(path({ metavar: "DIR", type: "directory" }), {
+              description: message`Where to clone to. Defaults to the name of the repo.`,
+            }),
+          ),
+        ),
+      }),
+      { description: message`Clone a repo into a new directory.`, showUsage: true },
     ),
   ),
   { description: message`Work with GitHub repos.`, showUsage: false },

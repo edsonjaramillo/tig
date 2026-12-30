@@ -1,11 +1,12 @@
 import { BunServices } from "@effect/platform-bun";
-import { message } from "@optique/core/message";
-import { Effect, Result } from "effect";
+import { message, text as plain } from "@optique/core/message";
+import { Effect, Layer, Result } from "effect";
 
 import { parseConfig, readIfExists } from "./config/load";
 import { envVar, locateConfig } from "./config/path";
 import { displayName, selectRepos } from "./keep/select";
 import { tildePath } from "./output/path";
+import { GitHubAccount, layer as GitHubLayer } from "./services/github";
 
 /** The value of `--config` in a command line that is still being typed. */
 const configFlag = (words: ReadonlyArray<string>): string | undefined => {
@@ -69,5 +70,34 @@ export const suggestRepos = (prefix: string) =>
   Effect.runPromise(
     completeRepos({ prefix, words: process.argv.slice(2, -1) }).pipe(
       Effect.provide(BunServices.layer),
+    ),
+  );
+
+/** The account's own repos that match `prefix`, by full name or by the name alone. */
+export const completeOwnRepos = Effect.fnUntraced(function* (prefix: string) {
+  const github = yield* GitHubAccount;
+  return (yield* github.ownRepos).flatMap(({ name, description }) => {
+    const text = [name, name.slice(name.lastIndexOf("/") + 1)].find((candidate) =>
+      candidate.startsWith(prefix),
+    );
+    return text === undefined
+      ? []
+      : [
+          {
+            kind: "literal" as const,
+            text,
+            // Not as a value in a message, which would be quoted.
+            ...(description !== "" && { description: [plain(description)] }),
+          },
+        ];
+  });
+});
+
+/** Suggests nothing if GitHub can't be asked: an error would end up in the middle of the prompt. */
+export const suggestOwnRepos = (prefix: string) =>
+  Effect.runPromise(
+    completeOwnRepos(prefix).pipe(
+      Effect.provide(GitHubLayer.pipe(Layer.provideMerge(BunServices.layer))),
+      Effect.catchCause(() => Effect.succeed([])),
     ),
   );
