@@ -269,8 +269,8 @@ export const cli = merge(
 export type Invocation = InferValue<typeof cli>;
 
 export const cliOptions = {
-  // Matches the binary from `bun run build`. Will later be called tig.
-  programName: "newtig",
+  // Matches the binary from `bun run build`.
+  programName: "tig",
   brief: message`Helpers for git and GitHub workflows.`,
   help: { command: true, option: { names: ["-h", "--help"] } },
   showDefault: true,

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun compile --production --trim ./src/index.ts --outfile ~/.local/bin/newtig",
+    "build": "bun compile --production --trim ./src/index.ts --outfile ~/.local/bin/tig",
     "check": "bun run typecheck && bun run lint && oxfmt --check && bun run knip && bun run test",
     "dev": "bun run ./src/index.ts",
     "format": "oxfmt",
