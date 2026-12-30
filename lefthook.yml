@@ -1,0 +1,31 @@
+# https://lefthook.dev/configuration/
+# Together these hooks run everything in `bun run check`.
+
+pre-commit:
+  # Format first, so the checks see the final files.
+  piped: true
+  jobs:
+    - name: format
+      glob: "*.{ts,js,json,jsonc,md,yml,yaml}"
+      run: bun run format --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+    # These check the whole project: a change can break files that aren't staged.
+    - name: checks
+      glob: "*.{ts,js,json,jsonc,lock}"
+      group:
+        parallel: true
+        jobs:
+          - name: typecheck
+            run: bun run typecheck
+          - name: lint
+            run: bun run lint
+          - name: knip
+            run: bun run knip
+
+pre-push:
+  jobs:
+    - name: test
+      # Git can set GIT_DIR and friends for hooks, which would point the tests' git
+      # commands at this repo instead of their temporary ones.
+      run: unset $(git rev-parse --local-env-vars) && bun run test

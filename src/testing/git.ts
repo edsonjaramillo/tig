@@ -27,11 +27,13 @@ export const gitSandbox = (): { readonly root: string } => {
   const sandbox = { root: "" };
   beforeEach(() => {
     sandbox.root = realpathSync(mkdtempSync(join(tmpdir(), "tig-test-")));
-    // Node looks up commands slowly when $PATH is long; keep only the directory git is in.
+    // Node looks up commands slowly when $PATH is long; keep only the directory git is in and the
+    // system ones. In a git hook the former is git's libexec directory, which doesn't have `sh`.
     const path = process.env["PATH"] ?? "";
+    const gitDir = path.split(delimiter).find((dir) => existsSync(join(dir, "git")));
     vi.stubEnv(
       "PATH",
-      path.split(delimiter).find((dir) => existsSync(join(dir, "git"))),
+      [gitDir, "/usr/bin", "/bin"].filter((dir) => dir !== undefined).join(delimiter),
     );
     vi.stubEnv("GIT_CONFIG_GLOBAL", "/dev/null");
     vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
