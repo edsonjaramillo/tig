@@ -1,9 +1,9 @@
 import { merge, object, or } from "@optique/core/constructs";
 import { message } from "@optique/core/message";
-import { multiple, optional } from "@optique/core/modifiers";
+import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue } from "@optique/core/parser";
 import { argument, command, constant, option } from "@optique/core/primitives";
-import { string } from "@optique/core/valueparser";
+import { integer, string } from "@optique/core/valueparser";
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
@@ -37,19 +37,42 @@ const configCommand = command(
   { description: message`Locate and validate the config file.` },
 );
 
+const names = multiple(
+  argument(string({ metavar: "NAME" }), {
+    description: message`Only these repos: repo, owner/repo or host/owner/repo.`,
+  }),
+);
+
 const keepCommand = command(
   "keep",
-  command(
-    "list",
-    object({
-      command: constant("keep list"),
-      names: multiple(
-        argument(string({ metavar: "NAME" }), {
-          description: message`Only these repos: repo, owner/repo or host/owner/repo.`,
-        }),
-      ),
+  or(
+    command("list", object({ command: constant("keep list"), names }), {
+      description: message`Show the configured repos.`,
     }),
-    { description: message`Show the configured repos.` },
+    command(
+      "status",
+      object({
+        command: constant("keep status"),
+        fetch: option("--fetch", {
+          description: message`Fetch from origin before comparing. Offline otherwise.`,
+        }),
+        dirty: option("--dirty", { description: message`Show only dirty checkouts.` }),
+        outOfSync: option("--out-of-sync", {
+          description: message`Show only checkouts ahead of, behind or diverged from origin.`,
+        }),
+        all: option("--all", {
+          description: message`Show clean, up-to-date checkouts too.`,
+        }),
+        jobs: withDefault(
+          option("--jobs", integer({ metavar: "N", min: 1 }), {
+            description: message`How many repos to check in parallel.`,
+          }),
+          4,
+        ),
+        names,
+      }),
+      { description: message`Compare each checkout with its default branch on origin.` },
+    ),
   ),
   { description: message`Keep a declared set of repos cloned and up to date.` },
 );

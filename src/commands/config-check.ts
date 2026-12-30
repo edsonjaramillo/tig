@@ -2,6 +2,7 @@ import { Console, Effect, Result } from "effect";
 
 import { loadConfig } from "../config/load";
 import { locateConfig } from "../config/path";
+import { formatSummary } from "../output/summary";
 import { AlreadyReported } from "./failure";
 
 export const configCheck = Effect.fnUntraced(function* (options: {
@@ -25,11 +26,7 @@ export const configCheck = Effect.fnUntraced(function* (options: {
   }
 
   const valid = files.length - invalid;
-  yield* Console.log(
-    [valid > 0 ? `valid ${valid}` : "", invalid > 0 ? `invalid ${invalid}` : ""]
-      .filter((part) => part !== "")
-      .join(" · "),
-  );
+  yield* Console.log(formatSummary({ valid, invalid }));
   if (invalid > 0) {
     return yield* AlreadyReported.make();
   }

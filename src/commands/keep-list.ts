@@ -1,16 +1,10 @@
-import { Console, Effect, Result } from "effect";
+import { Console, Effect } from "effect";
 
-import { loadConfig } from "../config/load";
-import { envVar, locateConfig } from "../config/path";
+import { envVar } from "../config/path";
 import type { KeptRepo } from "../keep/resolve";
-import { displayName, selectRepos } from "../keep/select";
+import { tildePath } from "../output/path";
 import { formatTable } from "../output/table";
-import { CommandError } from "./failure";
-
-const tildePath = (path: string, home: string | undefined): string =>
-  home !== undefined && (path === home || path.startsWith(`${home}/`))
-    ? `~${path.slice(home.length)}`
-    : path;
+import { selectKept } from "./select-kept";
 
 const describeHooks = ({ postClone, postPull }: KeptRepo): string =>
   [
@@ -24,25 +18,18 @@ export const keepList = Effect.fnUntraced(function* (options: {
   readonly config: string | undefined;
   readonly names: ReadonlyArray<string>;
 }) {
-  const { path } = yield* locateConfig(options.config);
-  const { keep } = yield* loadConfig(path);
-  if (keep.length === 0 && options.names.length === 0) {
-    return yield* Console.error(`the keep list is empty; add repos under keep.repos in ${path}`);
+  const { repos, nameOf } = yield* selectKept(options);
+  if (repos.length === 0) {
+    return;
   }
-
-  const selected = selectRepos({ repos: keep, names: options.names });
-  if (Result.isFailure(selected)) {
-    return yield* CommandError.make({ message: selected.failure.join("\n") });
-  }
-  const nameOf = displayName(keep);
   const home = yield* envVar("HOME");
   yield* Console.log(
     formatTable([
       ["REPO", "URL", "DESTINATION", "BRANCH", "HOOKS"],
-      ...selected.success.map((repo) => [
+      ...repos.map((repo) => [
         nameOf(repo),
         repo.cloneUrl,
-        tildePath(repo.destination, home),
+        tildePath({ path: repo.destination, home }),
         repo.branch ?? "(remote HEAD)",
         describeHooks(repo),
       ]),

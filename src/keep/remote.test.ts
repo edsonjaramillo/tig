@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Result } from "effect";
 
-import { parseRepo, remoteId, remoteName } from "./remote";
+import { parseOrigin, parseRepo, remoteId, remoteName } from "./remote";
 
 it.each([
   [
@@ -43,4 +43,17 @@ it.each([
   "https://github.com/a",
 ])("rejects %s", (repo) => {
   expect(Result.isFailure(parseRepo({ repo, protocol: "https" }))).toBe(true);
+});
+
+it.each([
+  ["git@github.com:a/b.git", "github.com/a/b", "ssh"],
+  ["GitHub.com:A/b.git", "github.com/a/b", "ssh"],
+  ["https://user:token@github.com/a/b", "github.com/a/b", "https"],
+])("parses origin %s", (url, id, protocol) => {
+  const origin = parseOrigin(url);
+  expect(origin && [remoteId(origin.remote), origin.protocol]).toEqual([id, protocol]);
+});
+
+it("doesn't take a local path for a remote", () => {
+  expect(parseOrigin("/tmp/a/b.git")).toBeUndefined();
 });

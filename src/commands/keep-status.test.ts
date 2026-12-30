@@ -1,0 +1,70 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { BunServices } from "@effect/platform-bun";
+import { expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { TestConsole } from "effect/testing";
+
+import { layer as GitLayer } from "../services/git";
+import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { keepStatus } from "./keep-status";
+
+const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
+const sandbox = gitSandbox();
+
+/** Keeps me/clean, me/dirty, me/ahead, me/missing and, if asked, me/failed. */
+const setup = (withFailed: boolean): string => {
+  const { root } = sandbox;
+  const names = ["clean", "dirty", "ahead", "missing", ...(withFailed ? ["failed"] : [])];
+  for (const name of ["clean", "dirty", "ahead"]) {
+    const { url } = createRemote({ root, name: `me/${name}` });
+    git(root, "clone", "-q", url, name);
+  }
+  writeFileSync(join(root, "dirty", "README"), "changed");
+  commitFile({ dir: join(root, "ahead"), file: "local" });
+  mkdirSync(join(root, "failed"));
+  const config = join(root, "tig.yaml");
+  const entries = names.map(
+    (name) =>
+      `    - repo: file://${root}/remotes/me/${name}.git\n      destination: ${root}/${name}\n`,
+  );
+  writeFileSync(config, `keep:\n  repos:\n${entries.join("")}`, { mode: 0o600 });
+  return config;
+};
+
+const defaults = { names: [], jobs: 4, fetch: false, dirty: false, outOfSync: false, all: false };
+
+it.effect.each([
+  ["what needs attention", {}, ["dirty", "ahead", "missing"]],
+  ["everything with --all", { all: true }, ["clean", "dirty", "ahead", "missing"]],
+  ["only dirty", { dirty: true }, ["dirty"]],
+  ["dirty or out of sync", { dirty: true, outOfSync: true }, ["dirty", "ahead"]],
+  ["only the filtered rows, even with --all", { outOfSync: true, all: true }, ["ahead"]],
+  ["nothing but the summary", { names: ["clean"] }, []],
+] as const)("shows %s", ([, options, shown]) =>
+  Effect.gen(function* () {
+    const config = setup(false);
+    yield* keepStatus(Object.assign({ config }, defaults, options));
+    const logged = yield* TestConsole.logLines;
+    const lines = logged.join("\n").split("\n");
+    expect(lines.slice(1, -1).map((line) => line.split(" ")[0])).toEqual(
+      shown.map((name) => `me/${name}`),
+    );
+    expect(lines.at(-1)).toBe("names" in options ? "clean 1" : "clean 2 · dirty 1 · missing 1");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("always shows failed repos, and exits 1", () =>
+  Effect.gen(function* () {
+    const config = setup(true);
+    const error = yield* Effect.flip(
+      keepStatus(Object.assign({ config }, defaults, { dirty: true })),
+    );
+    const logged = yield* TestConsole.logLines;
+    const output = logged.join("\n");
+    expect(error._tag).toBe("AlreadyReported");
+    expect(output).toContain("destination is not a git checkout");
+    expect(output).toContain("clean 2 · dirty 1 · missing 1 · failed 1");
+  }).pipe(Effect.provide(TestLayer)),
+);

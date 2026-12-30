@@ -36,6 +36,20 @@ const parseUrl = (input: string): Remote | undefined => {
     : { host: host.toLowerCase(), path: cleanPath(path) };
 };
 
+/**
+ * Parses the URL of an existing remote. Unlike the config, git also allows `host:path` without a
+ * user. Returns `undefined` for local paths.
+ */
+export const parseOrigin = (
+  url: string,
+): { readonly remote: Remote; readonly protocol: string } | undefined => {
+  const isUrl = url.includes("://");
+  const remote = parseUrl(isUrl || /^[^/:]*@/.test(url) ? url : `git@${url}`);
+  return remote === undefined
+    ? undefined
+    : { remote, protocol: isUrl ? url.slice(0, url.indexOf("://")).toLowerCase() : "ssh" };
+};
+
 /** The last two path segments, e.g. `owner/repo`; `undefined` if there are fewer. */
 export const remoteName = ({ path }: Remote): string | undefined => {
   const [owner, repo] = path.split("/").slice(-2);
