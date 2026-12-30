@@ -25,6 +25,32 @@ export interface Divergence {
   readonly behind: number;
 }
 
+interface Worktree {
+  readonly path: string;
+  /** `undefined` when HEAD is detached. */
+  readonly branch: string | undefined;
+  /** Whether its directory is gone, but git still remembers it. */
+  readonly prunable: boolean;
+}
+
+interface Ref {
+  /** In full, e.g. `refs/heads/main`. */
+  readonly name: string;
+  /** Whether a worktree has this branch checked out. */
+  readonly checkedOut: boolean;
+  /** When it was committed or tagged, e.g. `3 days ago`. */
+  readonly age: string;
+}
+
+/** What to check out in a new worktree. */
+export type WorktreeStart =
+  | { readonly kind: "local"; readonly branch: string }
+  /** Creates a branch that tracks the one with the same name on origin. */
+  | { readonly kind: "origin"; readonly branch: string }
+  /** Creates a branch without an upstream. */
+  | { readonly kind: "new"; readonly branch: string; readonly startPoint: string }
+  | { readonly kind: "detached"; readonly commit: string };
+
 const NETWORK_TIMEOUT: Duration.Input = "2 minutes";
 /** Long, because big repos take a while. It only has to end a stalled clone or push eventually. */
 const TRANSFER_TIMEOUT: Duration.Input = "30 minutes";
@@ -89,8 +115,55 @@ export class Git extends Context.Service<
     addOrigin(dir: string, url: string): Effect.Effect<void, GitError>;
     /** Pushes a branch to origin and makes that its upstream. Uses the network. */
     push(dir: string, branch: string): Effect.Effect<void, GitError>;
+    /** Whether git accepts `name` for a branch, as it is. */
+    isBranchName(dir: string, name: string): Effect.Effect<boolean, GitError>;
+    /**
+     * Whether origin has a branch that `fetch` skips, because the clone is limited to some
+     * branches. Uses the network, but only in such a clone.
+     */
+    isUnfetchedBranch(dir: string, branch: string): Effect.Effect<boolean, GitError>;
+    /** The hash of the commit `revision` leads to, or `undefined` if there is none. */
+    resolveCommit(dir: string, revision: string): Effect.Effect<string | undefined, GitError>;
+    /** The abbreviated hash of a commit, and its age, e.g. `3 days ago`. */
+    describeCommit(
+      dir: string,
+      commit: string,
+    ): Effect.Effect<{ readonly hash: string; readonly age: string }, GitError>;
+    /** Every worktree of the repo, the main one first. */
+    worktrees(dir: string): Effect.Effect<ReadonlyArray<Worktree>, GitError>;
+    /** The root of the main worktree, or the git directory if the repo is bare. */
+    mainWorktree(dir: string): Effect.Effect<string, GitError>;
+    /** Whether `dir` is in a worktree made by `git worktree add`. */
+    isLinkedWorktree(dir: string): Effect.Effect<boolean, GitError>;
+    /** Local branches, branches of origin and tags, newest first. Leaves out `origin/HEAD`. */
+    refs(dir: string): Effect.Effect<ReadonlyArray<Ref>, GitError>;
+    /** Adds a worktree at `destination`, an absolute path that must not exist. */
+    addWorktree(
+      dir: string,
+      options: { readonly destination: string; readonly start: WorktreeStart },
+    ): Effect.Effect<void, GitError>;
   }
 >()("tig/services/git") {}
+
+const worktreeArgs = (destination: string, start: WorktreeStart): ReadonlyArray<string> => {
+  switch (start.kind) {
+    case "local":
+      return ["--", destination, start.branch];
+    case "origin":
+      return [
+        "--track",
+        "-b",
+        start.branch,
+        "--",
+        destination,
+        `refs/remotes/origin/${start.branch}`,
+      ];
+    case "new":
+      return ["--no-track", "-b", start.branch, "--", destination, start.startPoint];
+    case "detached":
+      return ["--detach", "--", destination, start.commit];
+  }
+};
 
 export const layer = Layer.effect(
   Git,
@@ -184,7 +257,7 @@ export const layer = Layer.effect(
       args: ReadonlyArray<string>,
       sshCommand: string | undefined,
     ) {
-      yield* run(dir, args, sshCommand).pipe(
+      return yield* run(dir, args, sshCommand).pipe(
         Effect.timeoutOrElse({
           duration: timeout,
           orElse: () =>
@@ -201,8 +274,39 @@ export const layer = Layer.effect(
       yield* runWithin(NETWORK_TIMEOUT, dir, args, sshCommand);
     });
 
+    const topLevel = (dir: string) => run(dir, ["rev-parse", "--show-toplevel"]);
+
+    const worktrees = Effect.fnUntraced(function* (dir: string) {
+      const output = yield* run(dir, ["worktree", "list", "--porcelain", "-z"]);
+      // Every line ends with a NUL, and so does every entry.
+      return output
+        .split("\0\0")
+        .filter((entry) => entry !== "")
+        .map((entry) => {
+          const lines = entry.split("\0");
+          const valueOf = (key: string) =>
+            lines.find((line) => line.startsWith(`${key} `))?.slice(key.length + 1);
+          return {
+            path: valueOf("worktree") ?? "",
+            branch: valueOf("branch")?.slice("refs/heads/".length),
+            prunable: lines.some((line) => /^prunable( |$)/.test(line)),
+          };
+        });
+    });
+
+    const isLinkedWorktree = Effect.fnUntraced(function* (dir: string) {
+      const output = yield* run(dir, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-dir",
+        "--git-common-dir",
+      ]);
+      const [own, common] = output.split("\n");
+      return own !== common;
+    });
+
     return Git.of({
-      topLevel: (dir) => run(dir, ["rev-parse", "--show-toplevel"]),
+      topLevel,
       originUrls: Effect.fnUntraced(function* (dir) {
         const configured = yield* query(dir, ["config", "--get", "remote.origin.url"]);
         return configured === undefined
@@ -307,6 +411,79 @@ export const layer = Layer.effect(
           sshCommand,
         );
       }),
+      isBranchName: (dir, name) =>
+        run(dir, ["check-ref-format", "--branch", name]).pipe(
+          // Git expands @{-1} to the previous branch.
+          Effect.map((expanded) => expanded === name),
+          Effect.catchIf(
+            (error) => error.exitCode !== undefined,
+            () => Effect.succeed(false),
+          ),
+        ),
+      isUnfetchedBranch: Effect.fnUntraced(function* (dir, branch) {
+        const refspecs = yield* query(dir, ["config", "--get-all", "remote.origin.fetch"]);
+        if (refspecs?.includes("refs/heads/*:refs/remotes/origin/*") === true) {
+          return false;
+        }
+        const sshCommand = yield* batchSshCommand(dir);
+        const found = yield* runWithin(
+          NETWORK_TIMEOUT,
+          dir,
+          ["ls-remote", "origin", `refs/heads/${branch}`],
+          sshCommand,
+        );
+        return found !== "";
+      }),
+      resolveCommit: (dir, revision) =>
+        query(dir, [
+          "rev-parse",
+          "--verify",
+          "--quiet",
+          "--end-of-options",
+          `${revision}^{commit}`,
+        ]).pipe(
+          // A negated revision, ^main, resolves to a negated hash.
+          Effect.map((output) => (output?.startsWith("^") === true ? undefined : output)),
+        ),
+      describeCommit: Effect.fnUntraced(function* (dir, commit) {
+        const output = yield* run(dir, [
+          "show",
+          "--no-patch",
+          // Overrides the user's log.showSignature, which would print before the format.
+          "--no-show-signature",
+          "--format=%h%x00%cr",
+          commit,
+        ]);
+        const [hash = commit, age = ""] = output.split("\0");
+        return { hash, age };
+      }),
+      worktrees,
+      mainWorktree: Effect.fnUntraced(function* (dir) {
+        const [first] = yield* worktrees(dir);
+        const listed = first?.path ?? dir;
+        // In a submodule git lists its git directory, inside that of the superproject, instead.
+        const inMain = (yield* isLinkedWorktree(dir)) ? listed : dir;
+        return yield* topLevel(inMain).pipe(Effect.orElseSucceed(() => listed));
+      }),
+      isLinkedWorktree,
+      refs: Effect.fnUntraced(function* (dir) {
+        const output = yield* run(dir, [
+          "for-each-ref",
+          "--sort=-creatordate",
+          "--format=%(refname)%00%(symref)%00%(worktreepath)%00%(creatordate:relative)",
+          "refs/heads",
+          "refs/remotes/origin",
+          "refs/tags",
+        ]);
+        return output.split("\n").flatMap((line) => {
+          const [name = "", symref, worktree, age = ""] = line.split("\0");
+          return name === "" || (name === "refs/remotes/origin/HEAD" && symref !== "")
+            ? []
+            : [{ name, checkedOut: worktree !== "", age }];
+        });
+      }),
+      addWorktree: (dir, { destination, start }) =>
+        run(dir, ["worktree", "add", ...worktreeArgs(destination, start)]).pipe(Effect.asVoid),
     });
   }),
 );

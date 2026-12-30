@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -16,7 +17,7 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { git, gitSandbox } from "../testing/git";
+import { commitFile, git, gitSandbox } from "../testing/git";
 import { keepAdd } from "./keep-add";
 
 const TestLayer = GitLayer.pipe(
@@ -78,6 +79,19 @@ it.effect("registers the whole checkout when given a subdirectory", () =>
     expect(readFileSync(configFile(), "utf8")).toContain(
       "- repo: git@github.com:me/a.git\n      destination: ~/a\n",
     );
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("refuses a linked worktree, pointing at the main one", () =>
+  Effect.gen(function* () {
+    const main = checkout("a", "https://github.com/me/a");
+    commitFile({ dir: main, file: "README" });
+    const linked = join(sandbox.root, "a.x");
+    git(main, "worktree", "add", "-q", linked);
+    const error = yield* Effect.flip(keepAdd({ config: configFile(), target: linked }));
+    expect(error.message).toContain("is a linked worktree");
+    expect(error.message).toContain(`add the main one instead: ${main}`);
+    expect(existsSync(configFile())).toBe(false);
   }).pipe(Effect.provide(TestLayer)),
 );
 

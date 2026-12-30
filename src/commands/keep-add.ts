@@ -16,6 +16,12 @@ const readCheckout = Effect.fnUntraced(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
   const git = yield* Git;
   const topLevel = yield* git.topLevel(dir);
+  if (yield* git.isLinkedWorktree(dir)) {
+    const main = yield* git.mainWorktree(dir);
+    return yield* CommandError.make({
+      message: `${topLevel} is a linked worktree, which may not last; add the main one instead: ${main}`,
+    });
+  }
   const [configured, expanded] = yield* git.originUrls(dir);
   if (configured === undefined || expanded === undefined) {
     return yield* CommandError.make({

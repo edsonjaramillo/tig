@@ -6,6 +6,7 @@ import { parseConfig, readIfExists } from "./config/load";
 import { envVar, locateConfig } from "./config/path";
 import { displayName, selectRepos } from "./keep/select";
 import { tildePath } from "./output/path";
+import { Git, layer as GitLayer } from "./services/git";
 import { GitHubAccount, layer as GitHubLayer } from "./services/github";
 
 /** The value of `--config` in a command line that is still being typed. */
@@ -98,6 +99,88 @@ export const suggestOwnRepos = (prefix: string) =>
   Effect.runPromise(
     completeOwnRepos(prefix).pipe(
       Effect.provide(GitHubLayer.pipe(Layer.provideMerge(BunServices.layer))),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+const LOCAL = "refs/heads/";
+const ORIGIN = "refs/remotes/origin/";
+const TAG = "refs/tags/";
+
+/** Not as a value in a message, which would be quoted. */
+const suggestion = (text: string, description: string) => ({
+  kind: "literal" as const,
+  text,
+  description: [plain(description)],
+});
+
+/** Branches that a new worktree of the repo at `dir` can check out, newest first. */
+const completeBranches = Effect.fnUntraced(function* (dir: string, prefix: string) {
+  const refs = yield* (yield* Git).refs(dir);
+  const names = new Set(refs.map(({ name }) => name));
+  return refs.flatMap(({ name, checkedOut, age }) => {
+    const isLocal = name.startsWith(LOCAL);
+    const text = name.slice((isLocal ? LOCAL : ORIGIN).length);
+    return name.startsWith(TAG) ||
+      checkedOut ||
+      (!isLocal && names.has(`${LOCAL}${text}`)) ||
+      !text.startsWith(prefix)
+      ? []
+      : [suggestion(text, `${isLocal ? "local" : "on origin"}, ${age}`)];
+  });
+});
+
+/** Branches, `origin/...` branches and tags of the repo at `dir`, newest first. */
+export const completeRefs = Effect.fnUntraced(function* (dir: string, prefix: string) {
+  const refs = yield* (yield* Git).refs(dir);
+  return refs.flatMap(({ name, age }) => {
+    const [text, place] = name.startsWith(LOCAL)
+      ? [name.slice(LOCAL.length), "local"]
+      : name.startsWith(TAG)
+        ? [name.slice(TAG.length), "tag"]
+        : [name.slice("refs/remotes/".length), "on origin"];
+    return text.startsWith(prefix) ? [suggestion(text, `${place}, ${age}`)] : [];
+  });
+});
+
+/** Completes the first argument of `worktree add`, given the `words` before it. */
+export const completeWorktreeTargets = Effect.fnUntraced(function* ({
+  dir,
+  prefix,
+  words,
+}: {
+  readonly dir: string;
+  readonly prefix: string;
+  readonly words: ReadonlyArray<string>;
+}) {
+  if (["--from", "--config"].includes(words.at(-1) ?? "")) {
+    return [];
+  }
+  // Short options can be combined, as in -nd.
+  const isDetached = words.some((word) => word === "--detach" || /^-\w*d/.test(word));
+  return yield* isDetached ? completeRefs(dir, prefix) : completeBranches(dir, prefix);
+});
+
+const GitLive = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestRefs = (prefix: string) =>
+  Effect.runPromise(
+    completeRefs(process.cwd(), prefix).pipe(
+      Effect.provide(GitLive),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestWorktreeTargets = (prefix: string) =>
+  Effect.runPromise(
+    completeWorktreeTargets({
+      dir: process.cwd(),
+      prefix,
+      words: process.argv.slice(2, -1),
+    }).pipe(
+      Effect.provide(GitLive),
       Effect.catchCause(() => Effect.succeed([])),
     ),
   );

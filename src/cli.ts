@@ -1,5 +1,5 @@
 import { merge, object, or, seq } from "@optique/core/constructs";
-import { message } from "@optique/core/message";
+import { lineBreak, message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue, Parser } from "@optique/core/parser";
 import { argument, command, constant, option } from "@optique/core/primitives";
@@ -7,7 +7,7 @@ import { choice, integer, string, withSuggestions } from "@optique/core/valuepar
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
-import { suggestOwnRepos, suggestRepos } from "./complete";
+import { suggestOwnRepos, suggestRefs, suggestRepos, suggestWorktreeTargets } from "./complete";
 
 const configCommand = command(
   "config",
@@ -293,6 +293,60 @@ const repoCommand = command(
   { description: message`Work with GitHub repos.`, showUsage: false },
 );
 
+const worktreeCommand = command(
+  "worktree",
+  command(
+    "add",
+    object({
+      command: constant("worktree add"),
+      // First, because completion only knows about it if it comes before REF.
+      detach: option("-d", "--detach", {
+        description: message`Check out the commit at REF, without a branch. Goes before REF.`,
+      }),
+      from: optional(
+        option(
+          "--from",
+          withSuggestions(string({ metavar: "REF" }), { mode: "async", suggest: suggestRefs }),
+          {
+            description: message`Where a new branch starts. Defaults to the default branch of origin.`,
+          },
+        ),
+      ),
+      noFetch: option("--no-fetch", {
+        description: message`Use what was last fetched from origin.`,
+      }),
+      dryRun,
+      // In order, so that directories aren't suggested before there is a branch.
+      target: seq(
+        argument(
+          withSuggestions(string({ metavar: "BRANCH|REF" }), {
+            mode: "async",
+            suggest: suggestWorktreeTargets,
+          }),
+          {
+            description: message`The branch to check out, created if it doesn't exist. With --detach, any commit: a branch, tag or hash.`,
+          },
+        ),
+        optional(
+          argument(path({ metavar: "DIR", type: "directory" }), {
+            description: message`Where to put it. Defaults to <repo>.<branch> next to the main worktree.`,
+          }),
+        ),
+      ),
+    }),
+    {
+      brief: message`Check out a branch in its own directory.`,
+      description: message`Check out a branch in its own directory, creating the branch if needed. Uncommitted changes and ignored files, such as .env, don't carry over. Prints only the path to stdout.`,
+      footer: message`Examples:${lineBreak()}
+tig worktree add feat/search${lineBreak()}
+tig worktree add fix/1234-crash --from dev${lineBreak()}
+tig worktree add --detach v1.2.0`,
+      showUsage: true,
+    },
+  ),
+  { description: message`Work on several branches side by side.`, showUsage: false },
+);
+
 export const cli = merge(
   object({
     config: optional(
@@ -301,7 +355,7 @@ export const cli = merge(
       }),
     ),
   }),
-  or(configCommand, keepCommand, repoCommand),
+  or(configCommand, keepCommand, repoCommand, worktreeCommand),
 );
 
 export type Invocation = InferValue<typeof cli>;

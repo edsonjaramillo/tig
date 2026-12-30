@@ -3,12 +3,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
-import { afterEach, beforeEach, expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { afterEach, beforeEach, expect, it, vi } from "@effect/vitest";
+import { formatMessage } from "@optique/core/message";
+import { Effect, Layer } from "effect";
 
-import { completeOwnRepos, completeRepos } from "./complete";
+import {
+  completeOwnRepos,
+  completeRefs,
+  completeRepos,
+  completeWorktreeTargets,
+  suggestRefs,
+  suggestWorktreeTargets,
+} from "./complete";
+import { layer as GitLayer } from "./services/git";
 import { GitHubAccount } from "./services/github";
+import { commitFile, createRemote, git, gitSandbox } from "./testing/git";
 
+const sandbox = gitSandbox();
 let root = "";
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "tig-test-"));
@@ -83,3 +94,66 @@ it.effect.each([
     ),
   ),
 );
+
+/**
+ * A clone with `main` checked out, `both` here and on origin, `mine` only here, `theirs` only on
+ * origin and the tag `v1`.
+ */
+const cloneWithRefs = (): string => {
+  const { url, work } = createRemote({ root: sandbox.root, name: "proj" });
+  git(work, "push", "-q", "origin", "main:both", "main:theirs");
+  const proj = join(sandbox.root, "proj");
+  git(sandbox.root, "clone", "-q", url, proj);
+  for (const branch of ["both", "mine"]) {
+    git(proj, "branch", "--no-track", branch, "origin/main");
+  }
+  git(proj, "tag", "v1");
+  return proj;
+};
+const GitTest = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
+const ALL_REFS = [
+  "both",
+  "main",
+  "mine",
+  "origin/both",
+  "origin/main",
+  "origin/theirs",
+  "v1",
+] as const;
+
+it.effect.each([
+  ["branches that aren't checked out, once", "", [], ["both", "mine", "theirs"]],
+  ["branches by prefix", "th", [], ["theirs"]],
+  ["any ref with --detach", "", ["--detach"], ALL_REFS],
+  ["any ref with combined flags", "", ["-nd"], ALL_REFS],
+  ["no refs for -n", "v", ["-n"], []],
+  ["nothing for the value of --from", "", ["--from"], []],
+] as const)("completes %s for worktree add", ([, prefix, flags, expected]) =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    const words = ["worktree", "add", ...flags];
+    const found = yield* completeWorktreeTargets({ dir, prefix, words });
+    expect(found.map(({ text }) => text).toSorted()).toEqual(expected);
+  }).pipe(Effect.provide(GitTest)),
+);
+
+it.effect("describes refs by place and age, newest first", () =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    vi.stubEnv("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z");
+    git(dir, "switch", "-q", "--orphan", "ancient");
+    commitFile({ dir, file: "old" });
+    const found = yield* completeRefs(dir, "");
+    const shown = found.map(({ text, description }) => [text, formatMessage(description)]);
+    expect(shown.at(-1)).toEqual(["ancient", expect.stringMatching(/^local, \d+ years ago$/)]);
+    expect(shown).toContainEqual(["v1", expect.stringMatching(/^tag, .+ ago$/)]);
+    expect(shown).toContainEqual(["origin/theirs", expect.stringMatching(/^on origin, .+ ago$/)]);
+  }).pipe(Effect.provide(GitTest)),
+);
+
+it("suggests no branches or refs outside a repo", async () => {
+  const cwd = vi.spyOn(process, "cwd").mockReturnValue(sandbox.root);
+  expect(await suggestRefs("")).toEqual([]);
+  expect(await suggestWorktreeTargets("")).toEqual([]);
+  cwd.mockRestore();
+});

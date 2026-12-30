@@ -60,6 +60,22 @@ it.each([
     { command: "repo clone", target: ["b", "/nowhere/b"], ssh: true },
   ],
   [["repo", "clone", "b", "c", "--ssh"], { command: "repo clone", target: ["b", "c"], ssh: true }],
+  [
+    ["worktree", "add", "x"],
+    {
+      command: "worktree add",
+      target: ["x", undefined],
+      from: undefined,
+      detach: false,
+      noFetch: false,
+      dryRun: false,
+    },
+  ],
+  [
+    ["worktree", "add", "x", "/nowhere/x", "--from", "dev", "--no-fetch", "-n"],
+    { target: ["x", "/nowhere/x"], from: "dev", noFetch: true, dryRun: true },
+  ],
+  [["worktree", "add", "-d", "v1"], { target: ["v1", undefined], detach: true }],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
@@ -79,6 +95,8 @@ it.each([
   [["keep", "run", "tig", "--", "--"]],
   [["repo", "create", "a", "b"]],
   [["repo", "clone"]],
+  [["worktree", "add"]],
+  [["worktree", "add", "a", "b", "c"]],
   [["bogus"]],
   [[]],
 ])("exits 1 for %j", async (args) => {
