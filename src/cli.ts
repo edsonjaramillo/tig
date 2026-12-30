@@ -20,7 +20,7 @@ const configCommand = command(
           description: message`Also print which rule chose the path and whether the file exists.`,
         }),
       }),
-      { description: message`Print the path of the config file.` },
+      { description: message`Print the path of the config file.`, showUsage: true },
     ),
     command(
       "check",
@@ -33,13 +33,14 @@ const configCommand = command(
           }),
         ),
       }),
-      { description: message`Validate the config, or the given files.` },
+      { description: message`Validate the config, or the given files.`, showUsage: true },
     ),
     command("init", object({ command: constant("config init") }), {
       description: message`Add a commented starter keep section, creating the file if needed.`,
+      showUsage: true,
     }),
   ),
-  { description: message`Locate and validate the config file.` },
+  { description: message`Locate and validate the config file.`, showUsage: false },
 );
 
 const nameOptions = {
@@ -141,6 +142,7 @@ const keepCommand = command(
   or(
     command("list", object({ command: constant("keep list"), json, names }), {
       description: message`Show the configured repos.`,
+      showUsage: true,
     }),
     command(
       "add",
@@ -152,7 +154,7 @@ const keepCommand = command(
           }),
         ),
       }),
-      { description: message`Add a checkout or repo to the config.` },
+      { description: message`Add a checkout or repo to the config.`, showUsage: true },
     ),
     command(
       "status",
@@ -172,23 +174,30 @@ const keepCommand = command(
         jobs,
         names,
       }),
-      { description: message`Compare each checkout with its default branch on origin.` },
+      {
+        description: message`Compare each checkout with its default branch on origin.`,
+        showUsage: true,
+      },
     ),
     command(
       "sync",
       merge(object({ command: constant("keep sync"), noHooks, names }), applyOptions),
-      { description: message`Clone missing repos and pull the rest.` },
+      { description: message`Clone missing repos and pull the rest.`, showUsage: true },
     ),
     command(
       "clone",
       merge(object({ command: constant("keep clone"), noHooks, names }), applyOptions),
-      { description: message`Clone missing repos, then run their post_clone hooks.` },
+      {
+        description: message`Clone missing repos, then run their post_clone hooks.`,
+        showUsage: true,
+      },
     ),
     command(
       "pull",
       merge(object({ command: constant("keep pull"), noHooks, names }), applyOptions),
       {
         description: message`Fast-forward checkouts on their default branch, then run the post_pull hooks of those that moved.`,
+        showUsage: true,
       },
     ),
     command(
@@ -203,7 +212,7 @@ const keepCommand = command(
         }),
         applyOptions,
       ),
-      { description: message`Run hooks again in existing checkouts.` },
+      { description: message`Run hooks again in existing checkouts.`, showUsage: true },
     ),
     command(
       "run",
@@ -223,10 +232,11 @@ const keepCommand = command(
       }),
       {
         description: message`Run a command in each existing checkout.`,
+        showUsage: true,
       },
     ),
   ),
-  { description: message`Keep a declared set of repos cloned and up to date.` },
+  { description: message`Keep a declared set of repos cloned and up to date.`, showUsage: false },
 );
 
 const repoCommand = command(
@@ -249,10 +259,11 @@ const repoCommand = command(
       }),
       {
         description: message`Create a GitHub repo for the current checkout and set it as origin.`,
+        showUsage: true,
       },
     ),
   ),
-  { description: message`Work with GitHub repos.` },
+  { description: message`Work with GitHub repos.`, showUsage: false },
 );
 
 export const cli = merge(
@@ -276,7 +287,8 @@ export const cliOptions = {
   showDefault: true,
   completion: "both",
   helpSections: { commands: "Commands", options: "Options" },
-  usageLine: [{ type: "ellipsis" }],
+  showUsage: false,
+  aboveError: "help",
   errorUsage: "command",
   termWidth: "auto",
 } as const satisfies RunOptions;
