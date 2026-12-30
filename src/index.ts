@@ -5,12 +5,16 @@ import { Console, Effect, Layer } from "effect";
 import { cli, cliOptions } from "./cli";
 import type { Invocation } from "./cli";
 import { configCheck } from "./commands/config-check";
+import { configInit } from "./commands/config-init";
 import { configPath } from "./commands/config-path";
 import { AlreadyReported } from "./commands/failure";
 import { keepApply } from "./commands/keep-apply";
 import { keepList } from "./commands/keep-list";
+import { keepRun } from "./commands/keep-run";
 import { keepStatus } from "./commands/keep-status";
+import { repoCreate } from "./commands/repo-create";
 import { layer as GitLayer } from "./services/git";
+import { layer as GitHubLayer } from "./services/github";
 
 const execute = Effect.fnUntraced(function* (invocation: Invocation) {
   switch (invocation.command) {
@@ -18,6 +22,8 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* configPath(invocation);
     case "config check":
       return yield* configCheck(invocation);
+    case "config init":
+      return yield* configInit(invocation);
     case "keep list":
       return yield* keepList(invocation);
     case "keep status":
@@ -27,6 +33,10 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
     case "keep pull":
     case "keep hooks":
       return yield* keepApply(invocation);
+    case "keep run":
+      return yield* keepRun(invocation);
+    case "repo create":
+      return yield* repoCreate(invocation);
   }
 });
 
@@ -36,7 +46,7 @@ const program = Effect.sync(() => run(cli, cliOptions)).pipe(
     (error) => error._tag !== "AlreadyReported",
     (error) => Console.error(error.message).pipe(Effect.andThen(AlreadyReported.make())),
   ),
-  Effect.provide(GitLayer.pipe(Layer.provideMerge(BunServices.layer))),
+  Effect.provide(Layer.merge(GitLayer, GitHubLayer).pipe(Layer.provideMerge(BunServices.layer))),
 );
 
 // runMain only handles SIGINT and SIGTERM. Without this, closing the terminal would leave hooks

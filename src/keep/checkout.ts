@@ -67,6 +67,12 @@ export const inspectCheckout = Effect.fnUntraced(function* (repo: KeptRepo) {
   } satisfies Checkout;
 });
 
+/** The configured branch, or else the default branch of origin as last recorded locally. */
+export const defaultBranchOf = Effect.fnUntraced(function* (repo: KeptRepo) {
+  const git = yield* Git;
+  return repo.branch ?? (yield* git.originHead(repo.destination));
+});
+
 /** Fetches, and reports what changed about the remote's default branch. */
 export const refreshCheckout = Effect.fnUntraced(function* ({ destination, branch }: KeptRepo) {
   const git = yield* Git;

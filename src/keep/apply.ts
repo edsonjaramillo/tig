@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path } from "effect";
 
 import { Git } from "../services/git";
-import { inspectCheckout, refreshCheckout } from "./checkout";
+import { defaultBranchOf, inspectCheckout, refreshCheckout } from "./checkout";
 import { runHooks } from "./hooks";
 import type { HookRun } from "./hooks";
 import { planRepo } from "./plan";
@@ -52,11 +52,6 @@ const reportError = Effect.match({
 });
 
 const countCommits = (count: number): string => `${count} commit${count === 1 ? "" : "s"}`;
-
-const defaultBranchOf = Effect.fnUntraced(function* (repo: KeptRepo) {
-  const git = yield* Git;
-  return repo.branch ?? (yield* git.originHead(repo.destination));
-});
 
 /** Reads what planning needs, fetching first if a pull depends on it. */
 const readState = Effect.fnUntraced(function* (

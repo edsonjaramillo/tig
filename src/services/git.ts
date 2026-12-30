@@ -26,8 +26,8 @@ export interface Divergence {
 }
 
 const NETWORK_TIMEOUT: Duration.Input = "2 minutes";
-/** Long, because big repos take a while. It only has to end a stalled clone eventually. */
-const CLONE_TIMEOUT: Duration.Input = "30 minutes";
+/** Long, because big repos take a while. It only has to end a stalled clone or push eventually. */
+const TRANSFER_TIMEOUT: Duration.Input = "30 minutes";
 
 /** Set when tig runs inside a git hook; they would redirect git to that repo. */
 export const UNSET_GIT_ENV = {
@@ -83,6 +83,12 @@ export class Git extends Context.Service<
      * anything if that needs a merge or would overwrite local changes.
      */
     fastForward(dir: string, branch: string): Effect.Effect<void, GitError>;
+    /** Whether HEAD has any commits. */
+    hasCommits(dir: string): Effect.Effect<boolean, GitError>;
+    /** Adds origin, which must not exist. */
+    addOrigin(dir: string, url: string): Effect.Effect<void, GitError>;
+    /** Pushes a branch to origin and makes that its upstream. Uses the network. */
+    push(dir: string, branch: string): Effect.Effect<void, GitError>;
   }
 >()("tig/services/git") {}
 
@@ -250,7 +256,7 @@ export const layer = Layer.effect(
         // itself knows how to handle. Without a terminal, ssh can't prompt anyway.
         const sshCommand = yield* envVar("GIT_SSH_COMMAND");
         yield* runWithin(
-          CLONE_TIMEOUT,
+          TRANSFER_TIMEOUT,
           // Run from the root, so the config of a repo tig is started in doesn't apply.
           "/",
           [
@@ -289,6 +295,18 @@ export const layer = Layer.effect(
                 });
           }),
         ),
+      hasCommits: (dir) => commitOf(dir, "HEAD").pipe(Effect.map((commit) => commit !== undefined)),
+      addOrigin: (dir, url) => run(dir, ["remote", "add", "origin", url]).pipe(Effect.asVoid),
+      push: Effect.fnUntraced(function* (dir, branch) {
+        const sshCommand = yield* batchSshCommand(dir);
+        const ref = `refs/heads/${branch}`;
+        yield* runWithin(
+          TRANSFER_TIMEOUT,
+          dir,
+          ["push", "--quiet", "--set-upstream", "origin", `${ref}:${ref}`],
+          sshCommand,
+        );
+      }),
     });
   }),
 );

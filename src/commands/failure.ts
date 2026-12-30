@@ -8,10 +8,11 @@ export class CommandError extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** Exits 1 without printing: the command already reported what went wrong. */
+/** Exits 1, or with `exitCode`, without printing: the command already reported what went wrong. */
 export class AlreadyReported extends Schema.TaggedError<
   AlreadyReported,
   { readonly brand: unique symbol }
->()("AlreadyReported", {}) {
+>()("AlreadyReported", { exitCode: Schema.optionalKey(Schema.Int) }) {
   override readonly [Runtime.errorReported] = false;
+  override readonly [Runtime.errorExitCode] = this.exitCode ?? 1;
 }

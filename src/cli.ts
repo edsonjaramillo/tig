@@ -1,7 +1,7 @@
 import { merge, object, or } from "@optique/core/constructs";
 import { message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
-import type { InferValue } from "@optique/core/parser";
+import type { InferValue, Parser } from "@optique/core/parser";
 import { argument, command, constant, option } from "@optique/core/primitives";
 import { choice, integer, string } from "@optique/core/valueparser";
 import { path } from "@optique/run";
@@ -33,15 +33,17 @@ const configCommand = command(
       }),
       { description: message`Validate the config, or the given files.` },
     ),
+    command("init", object({ command: constant("config init") }), {
+      description: message`Add a commented starter keep section, creating the file if needed.`,
+    }),
   ),
   { description: message`Locate and validate the config file.` },
 );
 
-const names = multiple(
-  argument(string({ metavar: "NAME" }), {
-    description: message`Only these repos: repo, owner/repo or host/owner/repo.`,
-  }),
-);
+const nameOptions = {
+  description: message`Only these repos: repo, owner/repo or host/owner/repo.`,
+};
+const names = multiple(argument(string({ metavar: "NAME" }), nameOptions));
 
 const jobs = withDefault(
   option("--jobs", integer({ metavar: "N", min: 1 }), {
@@ -50,11 +52,65 @@ const jobs = withDefault(
   4,
 );
 
+const dryRun = option("-n", "--dry-run", {
+  description: message`Show what would happen, without changing anything or using the network.`,
+});
+
+/**
+ * Everything after `--`, untouched. Optique's own parsers only take `--` to mean that no options
+ * follow, which wouldn't tell the names before it from the command after it.
+ */
+const commandWords: Parser<"sync", ReadonlyArray<string>, ReadonlyArray<string>> = {
+  mode: "sync",
+  $valueType: [],
+  $stateType: [],
+  // Above options, which would otherwise consume the `--`.
+  priority: 20,
+  // Covers the names too, because Optique would put them last. The "--" is part of an argument term
+  // because a literal would go before the options.
+  usage: [
+    { type: "optional", terms: [{ type: "argument", metavar: "NAME..." }] },
+    { type: "argument", metavar: "-- COMMAND..." },
+  ],
+  leadingNames: new Set(["--"]),
+  acceptingAnyToken: false,
+  initialState: [],
+  parse: (context) =>
+    context.buffer[0] === "--"
+      ? {
+          success: true,
+          next: { ...context, buffer: [], state: context.buffer.slice(1), optionsTerminated: true },
+          consumed: context.buffer,
+        }
+      : { success: false, consumed: 0, error: message`Expected -- and a command.` },
+  complete: (words) => {
+    const [first] = words;
+    if (first === undefined) {
+      return {
+        success: false,
+        error: message`Missing the command to run: keep run [NAME...] -- COMMAND...`,
+      };
+    }
+    // The shell that starts the command would take it as an option of its own.
+    return first.startsWith("-")
+      ? { success: false, error: message`Expected a command after --, but got ${first}.` }
+      : { success: true, value: words };
+  },
+  suggest: () => [],
+  getDocFragments: () => ({
+    fragments: [
+      {
+        type: "entry",
+        term: { type: "argument", metavar: "COMMAND" },
+        description: message`The command and its arguments, after --.`,
+      },
+    ],
+  }),
+};
+
 /** Options of every command that changes checkouts. */
 const applyOptions = object({
-  dryRun: option("-n", "--dry-run", {
-    description: message`Show what would happen, without changing anything or using the network.`,
-  }),
+  dryRun,
   verbose: option("-v", "--verbose", {
     description: message`Show the output of successful hooks too.`,
   }),
@@ -125,8 +181,53 @@ const keepCommand = command(
       ),
       { description: message`Run hooks again in existing checkouts.` },
     ),
+    command(
+      "run",
+      object({
+        command: constant("keep run"),
+        shell: option("--shell", {
+          description: message`Join the words after -- into one sh script, so pipes and $TIG_* variables work.`,
+        }),
+        dryRun,
+        all: option("--all", {
+          description: message`Show checkouts where the command succeeded without output too.`,
+        }),
+        jobs,
+        names: multiple(argument(string({ metavar: "NAME" }), { ...nameOptions, hidden: "usage" })),
+        words: commandWords,
+      }),
+      {
+        description: message`Run a command in each existing checkout.`,
+      },
+    ),
   ),
   { description: message`Keep a declared set of repos cloned and up to date.` },
+);
+
+const repoCommand = command(
+  "repo",
+  or(
+    command(
+      "create",
+      object({
+        command: constant("repo create"),
+        private: option("--private", {
+          description: message`Make the repo private instead of public.`,
+        }),
+        ssh: option("--ssh", { description: message`Use SSH instead of HTTPS for origin.` }),
+        push: option("--push", { description: message`Push the current branch afterwards.` }),
+        name: optional(
+          argument(string({ metavar: "NAME" }), {
+            description: message`Name of the repo. Defaults to the name of the current directory.`,
+          }),
+        ),
+      }),
+      {
+        description: message`Create a GitHub repo for the current checkout and set it as origin.`,
+      },
+    ),
+  ),
+  { description: message`Work with GitHub repos.` },
 );
 
 export const cli = merge(
@@ -137,7 +238,7 @@ export const cli = merge(
       }),
     ),
   }),
-  or(configCommand, keepCommand),
+  or(configCommand, keepCommand, repoCommand),
 );
 
 export type Invocation = InferValue<typeof cli>;

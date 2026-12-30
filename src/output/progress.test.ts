@@ -21,6 +21,17 @@ it.effect("rewrites one line that fits, then erases it", () =>
   }),
 );
 
+it.effect("makes way for other output, then comes back", () =>
+  Effect.gen(function* () {
+    const clear = "\r\u001B[2K";
+    const written: Array<string> = [];
+    const write = (text: string) => written.push(text) > 0;
+    const progress = yield* makeProgress({ isTTY: true, columns: 20, write }, 2);
+    yield* progress.interrupt(Effect.sync(() => write("output\n")));
+    expect(written).toEqual([clear, "output\n", `${clear}0/2 `]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("writes nothing when not on a terminal", () =>
   Effect.gen(function* () {
     const written = yield* run(false);

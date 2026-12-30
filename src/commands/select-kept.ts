@@ -1,4 +1,4 @@
-import { Console, Effect, Result } from "effect";
+import { Console, Effect, FileSystem, Result } from "effect";
 
 import { loadConfig } from "../config/load";
 import { locateConfig } from "../config/path";
@@ -11,6 +11,12 @@ export const selectKept = Effect.fnUntraced(function* (options: {
   readonly names: ReadonlyArray<string>;
 }) {
   const { path } = yield* locateConfig(options.config);
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => true)))) {
+    return yield* CommandError.make({
+      message: `${path}: file not found; create it with \`config init\``,
+    });
+  }
   const { keep } = yield* loadConfig(path);
   if (keep.length === 0 && options.names.length === 0) {
     yield* Console.error(`the keep list is empty; add repos under keep.repos in ${path}`);

@@ -27,6 +27,29 @@ it.each([
     ["keep", "hooks", "post-pull", "tig", "--hook-timeout", "60"],
     { command: "keep hooks", kind: "post-pull", names: ["tig"], hookTimeout: 60 },
   ],
+  [["config", "init"], { command: "config init", config: undefined }],
+  [
+    ["keep", "run", "a", "--jobs", "2", "b", "--", "git", "log", "--all", "--", "x"],
+    {
+      command: "keep run",
+      names: ["a", "b"],
+      jobs: 2,
+      all: false,
+      words: ["git", "log", "--all", "--", "x"],
+    },
+  ],
+  [
+    ["keep", "run", "--shell", "--", "ls", "--config", "--help"],
+    { command: "keep run", names: [], shell: true, words: ["ls", "--config", "--help"] },
+  ],
+  [
+    ["repo", "create"],
+    { command: "repo create", name: undefined, private: false, ssh: false, push: false },
+  ],
+  [
+    ["repo", "create", "x", "--private", "--push"],
+    { command: "repo create", name: "x", private: true, push: true },
+  ],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
@@ -39,6 +62,11 @@ it.each([
   [["keep", "hooks"]],
   [["keep", "hooks", "tig"]],
   [["keep", "bogus"]],
+  [["keep", "run"]],
+  [["keep", "run", "git", "log"]],
+  [["keep", "run", "tig", "--"]],
+  [["keep", "run", "tig", "--", "--"]],
+  [["repo", "create", "a", "b"]],
   [["bogus"]],
   [[]],
 ])("exits 1 for %j", async (args) => {
@@ -47,4 +75,10 @@ it.each([
 
 it("suggests a similar command", async () => {
   expect((await parse("keep", "lst")).stderr).toContain("Did you mean `list`?");
+});
+
+it("puts the names before -- and the command after it in the usage of keep run", async () => {
+  const usage = /keep run \[--shell\].* \[NAME\.\.\.\] -- COMMAND\.\.\.\n/;
+  expect((await parse("keep", "run", "--help")).stdout).toMatch(usage);
+  expect((await parse("keep", "run")).stderr).toMatch(usage);
 });

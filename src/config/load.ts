@@ -87,7 +87,7 @@ export const permissionWarning = ({
     ? undefined
     : `${file} is group- or world-writable (mode ${(mode & 0o777).toString(8).padStart(4, "0")}); its hooks run shell commands. Consider: chmod 600 ${file}`;
 
-const readError = (file: string) => (error: PlatformError.PlatformError) =>
+export const readError = (file: string) => (error: PlatformError.PlatformError) =>
   ConfigReadError.make({
     message:
       error.reason._tag === "NotFound"

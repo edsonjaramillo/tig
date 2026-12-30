@@ -12,6 +12,8 @@ interface Progress {
   readonly update: (name: string, step: string) => Effect.Effect<void>;
   /** Counts `name` as done. */
   readonly finish: (name: string) => Effect.Effect<void>;
+  /** Hides the line while `print` writes to the terminal. */
+  readonly interrupt: (print: Effect.Effect<void>) => Effect.Effect<void>;
 }
 
 const CLEAR_LINE = "\r\u001B[2K";
@@ -22,7 +24,11 @@ const CLEAR_LINE = "\r\u001B[2K";
  */
 export const makeProgress = Effect.fnUntraced(function* (stream: ProgressStream, total: number) {
   if (stream.isTTY !== true) {
-    return { update: () => Effect.void, finish: () => Effect.void } satisfies Progress;
+    return {
+      update: () => Effect.void,
+      finish: () => Effect.void,
+      interrupt: (print) => print,
+    } satisfies Progress;
   }
   yield* Effect.addFinalizer(() => Effect.sync(() => stream.write(CLEAR_LINE)));
   const active = new Map<string, string>();
@@ -45,5 +51,10 @@ export const makeProgress = Effect.fnUntraced(function* (stream: ProgressStream,
         done++;
         render();
       }),
+    interrupt: (print) =>
+      Effect.sync(() => stream.write(CLEAR_LINE)).pipe(
+        Effect.andThen(print),
+        Effect.andThen(Effect.sync(render)),
+      ),
   } satisfies Progress;
 });
