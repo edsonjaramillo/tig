@@ -66,3 +66,26 @@ export const inspectCheckout = Effect.fnUntraced(function* (repo: KeptRepo) {
         : `origin uses ${origin.protocol}, config says ${expected}`,
   } satisfies Checkout;
 });
+
+/** Fetches, and reports what changed about the remote's default branch. */
+export const refreshCheckout = Effect.fnUntraced(function* ({ destination, branch }: KeptRepo) {
+  const git = yield* Git;
+  // Read first: fetching updates it too if remote.origin.followRemoteHEAD is "always".
+  const before = yield* git.originHead(destination);
+  yield* git.fetch(destination);
+  if (branch !== undefined) {
+    return [];
+  }
+  // The remote may have no default branch, e.g. when it is empty, so this isn't fatal.
+  const problem = yield* git.refreshOriginHead(destination).pipe(
+    Effect.as(undefined),
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
+  if (problem !== undefined) {
+    return [`can't refresh the default branch: ${problem}`];
+  }
+  const after = yield* git.originHead(destination);
+  return before !== undefined && after !== undefined && before !== after
+    ? [`default branch renamed: ${before} -> ${after}`]
+    : [];
+});

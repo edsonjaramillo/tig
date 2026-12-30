@@ -15,3 +15,6 @@ export const formatTable = (rows: ReadonlyArray<ReadonlyArray<string>>): string 
     )
     .join("\n");
 };
+
+/** Joins lines, so the text fits in a table cell. */
+export const oneLine = (text: string): string => text.trim().replaceAll(/\s*\n\s*/g, " ");

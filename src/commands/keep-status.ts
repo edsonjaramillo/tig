@@ -5,11 +5,9 @@ import { isDirty, isOutOfSync, needsAttention, repoStatus } from "../keep/status
 import type { RepoStatus } from "../keep/status";
 import { tildePath } from "../output/path";
 import { formatSummary } from "../output/summary";
-import { formatTable } from "../output/table";
+import { formatTable, oneLine } from "../output/table";
 import { AlreadyReported } from "./failure";
 import { selectKept } from "./select-kept";
-
-const oneLine = (text: string): string => text.trim().replaceAll(/\s*\n\s*/g, " ");
 
 /** The BRANCH, WORKTREE, SYNC and NOTE cells. */
 const describeStatus = (status: RepoStatus): ReadonlyArray<string> => {

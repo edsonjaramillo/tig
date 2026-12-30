@@ -20,25 +20,32 @@ interface Changes {
   readonly untracked: number;
 }
 
-interface Divergence {
+export interface Divergence {
   readonly ahead: number;
   readonly behind: number;
 }
 
 const NETWORK_TIMEOUT: Duration.Input = "2 minutes";
+/** Long, because big repos take a while. It only has to end a stalled clone eventually. */
+const CLONE_TIMEOUT: Duration.Input = "30 minutes";
 
-const BASE_ENV = {
-  // Fail instead of prompting for credentials.
-  GIT_TERMINAL_PROMPT: "0",
-  // Reading the status shouldn't take locks another git process may need.
-  GIT_OPTIONAL_LOCKS: "0",
-  // Set when tig runs inside a git hook; they would redirect git to that repo.
+/** Set when tig runs inside a git hook; they would redirect git to that repo. */
+export const UNSET_GIT_ENV = {
   GIT_DIR: undefined,
   GIT_WORK_TREE: undefined,
   GIT_INDEX_FILE: undefined,
   GIT_COMMON_DIR: undefined,
   GIT_OBJECT_DIRECTORY: undefined,
   GIT_NAMESPACE: undefined,
+};
+
+const BASE_ENV = {
+  // Fail instead of prompting for credentials.
+  GIT_TERMINAL_PROMPT: "0",
+  SSH_ASKPASS_REQUIRE: "never",
+  // Reading the status shouldn't take locks another git process may need.
+  GIT_OPTIONAL_LOCKS: "0",
+  ...UNSET_GIT_ENV,
 };
 
 /** Runs the `git` binary without prompts. `dir` is always the checkout to work in. */
@@ -64,6 +71,18 @@ export class Git extends Context.Service<
     fetch(dir: string): Effect.Effect<void, GitError>;
     /** Asks origin for its default branch and records it. Uses the network. */
     refreshOriginHead(dir: string): Effect.Effect<void, GitError>;
+    /** Clones into `destination`, which must not exist. Uses the network. */
+    clone(options: {
+      readonly url: string;
+      readonly destination: string;
+      /** `undefined` means the remote's HEAD branch. */
+      readonly branch: string | undefined;
+    }): Effect.Effect<void, GitError>;
+    /**
+     * Moves the current branch to `origin/<branch>`, keeping local changes. Fails without touching
+     * anything if that needs a merge or would overwrite local changes.
+     */
+    fastForward(dir: string, branch: string): Effect.Effect<void, GitError>;
   }
 >()("tig/services/git") {}
 
@@ -153,18 +172,27 @@ export const layer = Layer.effect(
         : `${command ?? "ssh"} -o BatchMode=yes`;
     });
 
-    const runNetwork = Effect.fnUntraced(function* (dir: string, args: ReadonlyArray<string>) {
-      const sshCommand = yield* batchSshCommand(dir);
+    const runWithin = Effect.fnUntraced(function* (
+      timeout: Duration.Input,
+      dir: string,
+      args: ReadonlyArray<string>,
+      sshCommand: string | undefined,
+    ) {
       yield* run(dir, args, sshCommand).pipe(
         Effect.timeoutOrElse({
-          duration: NETWORK_TIMEOUT,
+          duration: timeout,
           orElse: () =>
             GitError.make({
-              message: `git ${args[0] ?? ""}: timed out after ${NETWORK_TIMEOUT}`,
+              message: `git ${args[0] ?? ""}: timed out after ${timeout}`,
               exitCode: undefined,
             }),
         }),
       );
+    });
+
+    const runNetwork = Effect.fnUntraced(function* (dir: string, args: ReadonlyArray<string>) {
+      const sshCommand = yield* batchSshCommand(dir);
+      yield* runWithin(NETWORK_TIMEOUT, dir, args, sshCommand);
     });
 
     return Git.of({
@@ -217,6 +245,50 @@ export const layer = Layer.effect(
         ),
       fetch: (dir) => runNetwork(dir, ["fetch", "--quiet", "origin"]),
       refreshOriginHead: (dir) => runNetwork(dir, ["remote", "set-head", "origin", "--auto"]),
+      clone: Effect.fnUntraced(function* ({ url, destination, branch }) {
+        // Don't look up core.sshCommand: it can depend on the destination, which only git clone
+        // itself knows how to handle. Without a terminal, ssh can't prompt anyway.
+        const sshCommand = yield* envVar("GIT_SSH_COMMAND");
+        yield* runWithin(
+          CLONE_TIMEOUT,
+          // Run from the root, so the config of a repo tig is started in doesn't apply.
+          "/",
+          [
+            "clone",
+            "--quiet",
+            // Overrides the user's clone.defaultRemoteName.
+            "--origin=origin",
+            ...(branch === undefined ? [] : [`--branch=${branch}`]),
+            "--",
+            url,
+            destination,
+          ],
+          sshCommand === undefined ? undefined : `${sshCommand} -o BatchMode=yes`,
+        );
+      }),
+      fastForward: (dir, branch) =>
+        run(dir, [
+          "merge",
+          "--quiet",
+          "--ff-only",
+          // Overrides the user's merge.autoStash, which would stash and reapply local changes.
+          "--no-autostash",
+          `refs/remotes/origin/${branch}`,
+        ]).pipe(
+          Effect.asVoid,
+          // Stopping git halfway would leave some files updated and HEAD behind.
+          Effect.uninterruptible,
+          Effect.mapError((error) => {
+            // Git lists the files in the way on lines indented with a tab.
+            const files = [...error.message.matchAll(/^\t(.+)$/gm)].map(([, file]) => file);
+            return files.length === 0
+              ? error
+              : GitError.make({
+                  message: `local changes are in the way of incoming commits: ${files.join(", ")}`,
+                  exitCode: error.exitCode,
+                });
+          }),
+        ),
     });
   }),
 );

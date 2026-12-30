@@ -7,6 +7,7 @@ import type { Invocation } from "./cli";
 import { configCheck } from "./commands/config-check";
 import { configPath } from "./commands/config-path";
 import { AlreadyReported } from "./commands/failure";
+import { keepApply } from "./commands/keep-apply";
 import { keepList } from "./commands/keep-list";
 import { keepStatus } from "./commands/keep-status";
 import { layer as GitLayer } from "./services/git";
@@ -21,6 +22,11 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* keepList(invocation);
     case "keep status":
       return yield* keepStatus(invocation);
+    case "keep sync":
+    case "keep clone":
+    case "keep pull":
+    case "keep hooks":
+      return yield* keepApply(invocation);
   }
 });
 
@@ -32,5 +38,9 @@ const program = Effect.sync(() => run(cli, cliOptions)).pipe(
   ),
   Effect.provide(GitLayer.pipe(Layer.provideMerge(BunServices.layer))),
 );
+
+// runMain only handles SIGINT and SIGTERM. Without this, closing the terminal would leave hooks
+// and git running, because they are in their own process groups.
+process.once("SIGHUP", () => process.kill(process.pid, "SIGTERM"));
 
 BunRuntime.runMain(program);

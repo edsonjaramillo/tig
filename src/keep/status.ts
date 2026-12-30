@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import { Git } from "../services/git";
-import { inspectCheckout } from "./checkout";
+import { inspectCheckout, refreshCheckout } from "./checkout";
 import type { KeptRepo } from "./resolve";
 
 /** Where a checkout stands relative to `origin/<default branch>`. */
@@ -39,29 +39,6 @@ const syncFrom = ({ ahead, behind }: { readonly ahead: number; readonly behind: 
   return { state: ahead > 0 ? "ahead" : "behind", ahead, behind };
 };
 
-/** Fetches, and reports what changed about the remote's default branch. */
-const refresh = Effect.fnUntraced(function* ({ destination, branch }: KeptRepo) {
-  const git = yield* Git;
-  // Read first: fetching updates it too if remote.origin.followRemoteHEAD is "always".
-  const before = yield* git.originHead(destination);
-  yield* git.fetch(destination);
-  if (branch !== undefined) {
-    return [];
-  }
-  // The remote may have no default branch, e.g. when it is empty, so this isn't fatal.
-  const problem = yield* git.refreshOriginHead(destination).pipe(
-    Effect.as(undefined),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-  if (problem !== undefined) {
-    return [`can't refresh the default branch: ${problem}`];
-  }
-  const after = yield* git.originHead(destination);
-  return before !== undefined && after !== undefined && before !== after
-    ? [`default branch renamed: ${before} -> ${after}`]
-    : [];
-});
-
 /** Reports the state of a repo's checkout. Offline unless `fetch` is set. */
 export const repoStatus = Effect.fnUntraced(function* (
   repo: KeptRepo,
@@ -74,7 +51,7 @@ export const repoStatus = Effect.fnUntraced(function* (
     return { worktree: "missing" } satisfies RepoStatus;
   }
 
-  const warnings = options.fetch ? yield* refresh(repo) : [];
+  const warnings = options.fetch ? yield* refreshCheckout(repo) : [];
   const remarks = checkout.protocolNote === undefined ? [] : [checkout.protocolNote];
   const defaultBranch = repo.branch ?? (yield* git.originHead(destination));
   const branch = yield* git.currentBranch(destination);

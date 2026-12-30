@@ -3,30 +3,20 @@ import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Effect, Fiber, Layer, Result } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
 import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
-import { parseRepo, remoteId } from "./remote";
+import { keptRepo } from "../testing/kept";
 import type { KeptRepo } from "./resolve";
 import { isDirty, isOutOfSync, needsAttention, repoStatus } from "./status";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
 const sandbox = gitSandbox();
 
-const kept = (url: string, branch?: string): KeptRepo => {
-  const { remote, cloneUrl } = Result.getOrThrow(parseRepo({ repo: url, protocol: "https" }));
-  return {
-    id: remoteId(remote),
-    name: "me/proj",
-    cloneUrl,
-    destination: join(sandbox.root, "proj"),
-    branch,
-    postClone: [],
-    postPull: [],
-  };
-};
+const kept = (url: string, branch?: string): KeptRepo =>
+  keptRepo({ root: sandbox.root, url, branch });
 
 /** A remote and an up-to-date checkout of it. */
 const setup = () => {

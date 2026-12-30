@@ -17,6 +17,16 @@ it.each([
     ["keep", "status", "tig", "--fetch", "--out-of-sync", "--jobs", "2"],
     { command: "keep status", names: ["tig"], fetch: true, outOfSync: true, dirty: false, jobs: 2 },
   ],
+  [
+    ["keep", "sync", "-n", "--no-hooks", "a", "b"],
+    { command: "keep sync", names: ["a", "b"], dryRun: true, noHooks: true, jobs: 4 },
+  ],
+  [["keep", "clone"], { command: "keep clone", names: [], dryRun: false, noHooks: false }],
+  [["keep", "pull", "-v"], { command: "keep pull", verbose: true, hookTimeout: undefined }],
+  [
+    ["keep", "hooks", "post-pull", "tig", "--hook-timeout", "60"],
+    { command: "keep hooks", kind: "post-pull", names: ["tig"], hookTimeout: 60 },
+  ],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
@@ -25,6 +35,9 @@ it.each([
 it.each([
   [["config", "bogus"]],
   [["keep", "status", "--jobs", "0"]],
+  [["keep", "pull", "--jobs", "0"]],
+  [["keep", "hooks"]],
+  [["keep", "hooks", "tig"]],
   [["keep", "bogus"]],
   [["bogus"]],
   [[]],
