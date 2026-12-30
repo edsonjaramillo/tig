@@ -2,6 +2,7 @@ import { Console, Effect, FileSystem, Result } from "effect";
 
 import { loadConfig } from "../config/load";
 import { locateConfig } from "../config/path";
+import type { KeptRepo } from "../keep/resolve";
 import { displayName, selectRepos } from "../keep/select";
 import { CommandError } from "./failure";
 
@@ -25,5 +26,15 @@ export const selectKept = Effect.fnUntraced(function* (options: {
   if (Result.isFailure(selected)) {
     return yield* CommandError.make({ message: selected.failure.join("\n") });
   }
-  return { repos: selected.success, nameOf: displayName(keep) };
+  const nameOf = displayName(keep);
+  return {
+    repos: selected.success,
+    nameOf,
+    /** The fields that every command's JSON starts with. */
+    identify: (repo: KeptRepo) => ({
+      id: repo.id,
+      name: nameOf(repo),
+      destination: repo.destination,
+    }),
+  };
 });

@@ -72,7 +72,7 @@ export const parseConfig = Effect.fnUntraced(function* (text: string, file: stri
       problems.map(({ path, message }) => locate(["keep", "repos", ...path], message)),
     );
   }
-  return { keep: repos };
+  return { keep: repos, protocol: decoded.success.keep?.protocol ?? "https" };
 });
 
 /** Hooks run shell commands, so a config others can write to deserves a warning. */
@@ -87,13 +87,25 @@ export const permissionWarning = ({
     ? undefined
     : `${file} is group- or world-writable (mode ${(mode & 0o777).toString(8).padStart(4, "0")}); its hooks run shell commands. Consider: chmod 600 ${file}`;
 
-export const readError = (file: string) => (error: PlatformError.PlatformError) =>
+const readError = (file: string) => (error: PlatformError.PlatformError) =>
   ConfigReadError.make({
     message:
       error.reason._tag === "NotFound"
         ? `${file}: file not found`
         : `${file}: can't read the file: ${error.message}`,
   });
+
+/** Reads a config that may not exist yet. */
+export const readIfExists = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  return yield* fs.readFileString(file).pipe(
+    Effect.catchIf(
+      (error) => error.reason._tag === "NotFound",
+      () => Effect.undefined,
+    ),
+    Effect.mapError(readError(file)),
+  );
+});
 
 /** Reads and validates the config at `file`, warning on stderr about unsafe permissions. */
 export const loadConfig = Effect.fnUntraced(function* (file: string) {

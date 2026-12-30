@@ -1,6 +1,7 @@
 import { Effect, FileSystem, Path, Result, Schema } from "effect";
 
-import { parseConfig, readError } from "./load";
+import { separatorAfter } from "./insert";
+import { parseConfig, readIfExists } from "./load";
 import { parseYaml } from "./yaml";
 
 class ConfigInitError extends Schema.TaggedError<
@@ -35,19 +36,12 @@ const hasKeepSection = (text: string): boolean => {
 export const addStarter = Effect.fnUntraced(function* (file: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const existing = yield* fs.readFileString(file).pipe(
-    Effect.catchIf(
-      (error) => error.reason._tag === "NotFound",
-      () => Effect.undefined,
-    ),
-    Effect.mapError(readError(file)),
-  );
+  const existing = yield* readIfExists(file);
   const text = existing ?? "";
   if (hasKeepSection(text)) {
     return yield* ConfigInitError.make({ message: `${file} already has a keep section` });
   }
-  const separator = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-  const addition = separator + STARTER;
+  const addition = separatorAfter(text) + STARTER;
   yield* parseConfig(text, file);
   yield* parseConfig(text + addition, file).pipe(
     Effect.mapError(() =>

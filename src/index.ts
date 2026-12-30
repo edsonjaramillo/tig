@@ -1,5 +1,5 @@
 import { BunRuntime, BunServices } from "@effect/platform-bun";
-import { run } from "@optique/run";
+import { runAsync } from "@optique/run";
 import { Console, Effect, Layer } from "effect";
 
 import { cli, cliOptions } from "./cli";
@@ -8,6 +8,7 @@ import { configCheck } from "./commands/config-check";
 import { configInit } from "./commands/config-init";
 import { configPath } from "./commands/config-path";
 import { AlreadyReported } from "./commands/failure";
+import { keepAdd } from "./commands/keep-add";
 import { keepApply } from "./commands/keep-apply";
 import { keepList } from "./commands/keep-list";
 import { keepRun } from "./commands/keep-run";
@@ -24,6 +25,8 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* configCheck(invocation);
     case "config init":
       return yield* configInit(invocation);
+    case "keep add":
+      return yield* keepAdd(invocation);
     case "keep list":
       return yield* keepList(invocation);
     case "keep status":
@@ -40,7 +43,7 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
   }
 });
 
-const program = Effect.sync(() => run(cli, cliOptions)).pipe(
+const program = Effect.promise(() => runAsync(cli, cliOptions)).pipe(
   Effect.flatMap(execute),
   Effect.catchIf(
     (error) => error._tag !== "AlreadyReported",

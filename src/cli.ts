@@ -3,9 +3,11 @@ import { message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue, Parser } from "@optique/core/parser";
 import { argument, command, constant, option } from "@optique/core/primitives";
-import { choice, integer, string } from "@optique/core/valueparser";
+import { choice, integer, string, withSuggestions } from "@optique/core/valueparser";
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
+
+import { suggestRepos } from "./complete";
 
 const configCommand = command(
   "config",
@@ -43,7 +45,15 @@ const configCommand = command(
 const nameOptions = {
   description: message`Only these repos: repo, owner/repo or host/owner/repo.`,
 };
-const names = multiple(argument(string({ metavar: "NAME" }), nameOptions));
+const repoName = withSuggestions(string({ metavar: "NAME" }), {
+  mode: "async",
+  suggest: suggestRepos,
+});
+const names = multiple(argument(repoName, nameOptions));
+
+const json = option("--json", {
+  description: message`Print JSON for scripts, with every selected repo.`,
+});
 
 const jobs = withDefault(
   option("--jobs", integer({ metavar: "N", min: 1 }), {
@@ -120,6 +130,7 @@ const applyOptions = object({
     }),
   ),
   all: option("--all", { description: message`Show repos with nothing to report too.` }),
+  json,
   jobs,
 });
 
@@ -128,9 +139,21 @@ const noHooks = option("--no-hooks", { description: message`Don't run hooks.` })
 const keepCommand = command(
   "keep",
   or(
-    command("list", object({ command: constant("keep list"), names }), {
+    command("list", object({ command: constant("keep list"), json, names }), {
       description: message`Show the configured repos.`,
     }),
+    command(
+      "add",
+      object({
+        command: constant("keep add"),
+        target: optional(
+          argument(path({ metavar: "PATH|REPO", type: "directory" }), {
+            description: message`A checkout, or a repo to keep in a new directory here. Defaults to the current checkout.`,
+          }),
+        ),
+      }),
+      { description: message`Add a checkout or repo to the config.` },
+    ),
     command(
       "status",
       object({
@@ -145,6 +168,7 @@ const keepCommand = command(
         all: option("--all", {
           description: message`Show clean, up-to-date checkouts too.`,
         }),
+        json,
         jobs,
         names,
       }),
@@ -192,8 +216,9 @@ const keepCommand = command(
         all: option("--all", {
           description: message`Show checkouts where the command succeeded without output too.`,
         }),
+        json,
         jobs,
-        names: multiple(argument(string({ metavar: "NAME" }), { ...nameOptions, hidden: "usage" })),
+        names: multiple(argument(repoName, { ...nameOptions, hidden: "usage" })),
         words: commandWords,
       }),
       {

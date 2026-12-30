@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { Result } from "effect";
 
-import { parseOrigin, parseRepo, remoteId, remoteName } from "./remote";
+import { parseOrigin, parseRepo, remoteId, remoteName, toRepoValue } from "./remote";
 
 it.each([
   [
@@ -56,4 +56,23 @@ it.each([
 
 it("doesn't take a local path for a remote", () => {
   expect(parseOrigin("/tmp/a/b.git")).toBeUndefined();
+});
+
+it.each([
+  ["https://github.com/Me/a.git", "https", "Me/a"],
+  ["https://github.com/me/a", "https", "me/a"],
+  ["https://github.com/me/a.git", "ssh", "https://github.com/me/a.git"],
+  ["git@github.com:me/a.git", "ssh", "me/a"],
+  ["github.com:me/a.git", "ssh", "me/a"],
+  ["work:me/a.git", "https", "git@work:me/a.git"],
+  ["https://token@gitlab.com/me/a.git", "https", "gitlab.com/me/a"],
+  ["https://me:token@host:8443/me/a.git", "https", "https://host:8443/me/a.git"],
+  ["https://github.com/me/a.git?access_token=x", "https", "me/a"],
+  ["ssh://me:secret@host/me/a.git", "ssh", "ssh://me@host/me/a.git"],
+  ["https://gitlab.com/group/sub/a.git", "https", "https://gitlab.com/group/sub/a.git"],
+  ["file:///srv/me/a.git", "https", "file:///srv/me/a.git"],
+  ["host/me/a", "ssh", "host/me/a"],
+  ["/srv/me/a.git", "https", undefined],
+] as const)("writes %s with protocol %s as %s", (repo, protocol, expected) => {
+  expect(toRepoValue({ repo, protocol })).toBe(expected);
 });

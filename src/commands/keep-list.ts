@@ -2,6 +2,7 @@ import { Console, Effect } from "effect";
 
 import { envVar } from "../config/path";
 import type { KeptRepo } from "../keep/resolve";
+import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { formatTable } from "../output/table";
 import { selectKept } from "./select-kept";
@@ -17,8 +18,20 @@ const describeHooks = ({ postClone, postPull }: KeptRepo): string =>
 export const keepList = Effect.fnUntraced(function* (options: {
   readonly config: string | undefined;
   readonly names: ReadonlyArray<string>;
+  readonly json: boolean;
 }) {
-  const { repos, nameOf } = yield* selectKept(options);
+  const { repos, nameOf, identify } = yield* selectKept(options);
+  if (options.json) {
+    return yield* printJson(
+      repos.map((repo) => ({
+        ...identify(repo),
+        url: repo.cloneUrl,
+        branch: repo.branch,
+        postClone: repo.postClone,
+        postPull: repo.postPull,
+      })),
+    );
+  }
   if (repos.length === 0) {
     return;
   }

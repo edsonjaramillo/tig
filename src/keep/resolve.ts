@@ -65,13 +65,34 @@ const expandDestination = Effect.fnUntraced(function* (input: string) {
   return path.resolve(expanded);
 });
 
+/**
+ * How one destination conflicts with another; `undefined` if it doesn't. Ignores case everywhere, so
+ * validity doesn't depend on the filesystem.
+ */
+export const relateDestinations = ({
+  destination,
+  other,
+}: {
+  readonly destination: string;
+  readonly other: string;
+}): string | undefined => {
+  const a = destination.toLowerCase();
+  const b = other.toLowerCase();
+  if (a === b) {
+    return "is the same as";
+  }
+  if (a.startsWith(b.replace(/\/?$/, "/"))) {
+    return "is inside";
+  }
+  return b.startsWith(a.replace(/\/?$/, "/")) ? "contains" : undefined;
+};
+
 /** Turns the `keep:` section into kept repos, collecting every problem. */
 export const resolveKeepSection = Effect.fnUntraced(function* (section: KeepSection) {
   const problems: Array<ResolveProblem> = [];
   const repos: Array<KeptRepo> = [];
   const ids = new Map<string, number>();
-  // Compared in lowercase everywhere, so validity doesn't depend on the filesystem.
-  const destinations: Array<{ readonly index: number; readonly key: string }> = [];
+  const destinations: Array<{ readonly index: number; readonly path: string }> = [];
 
   for (const [index, entry] of (section.repos ?? []).entries()) {
     const parsed = parseRepo({ repo: entry.repo, protocol: section.protocol ?? "https" });
@@ -82,16 +103,8 @@ export const resolveKeepSection = Effect.fnUntraced(function* (section: KeepSect
     if (Result.isFailure(expanded)) {
       problems.push({ path: [index, "destination"], message: expanded.failure });
     } else {
-      const key = expanded.success.toLowerCase();
       for (const other of destinations) {
-        const relation =
-          key === other.key
-            ? "is the same as"
-            : key.startsWith(other.key.replace(/\/?$/, "/"))
-              ? "is inside"
-              : other.key.startsWith(key.replace(/\/?$/, "/"))
-                ? "contains"
-                : undefined;
+        const relation = relateDestinations({ destination: expanded.success, other: other.path });
         if (relation !== undefined) {
           problems.push({
             path: [index, "destination"],
@@ -99,7 +112,7 @@ export const resolveKeepSection = Effect.fnUntraced(function* (section: KeepSect
           });
         }
       }
-      destinations.push({ index, key });
+      destinations.push({ index, path: expanded.success });
     }
     if (Result.isFailure(parsed)) {
       continue;

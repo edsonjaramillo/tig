@@ -27,6 +27,10 @@ it.each([
     ["keep", "hooks", "post-pull", "tig", "--hook-timeout", "60"],
     { command: "keep hooks", kind: "post-pull", names: ["tig"], hookTimeout: 60 },
   ],
+  [["keep", "add"], { command: "keep add", target: undefined }],
+  [["keep", "add", "me/tig"], { command: "keep add", target: "me/tig" }],
+  [["keep", "list", "--json"], { command: "keep list", json: true }],
+  [["keep", "run", "--json", "--", "ls", "--json"], { json: true, words: ["ls", "--json"] }],
   [["config", "init"], { command: "config init", config: undefined }],
   [
     ["keep", "run", "a", "--jobs", "2", "b", "--", "git", "log", "--all", "--", "x"],
@@ -62,6 +66,7 @@ it.each([
   [["keep", "hooks"]],
   [["keep", "hooks", "tig"]],
   [["keep", "bogus"]],
+  [["keep", "add", "a/b", "c/d"]],
   [["keep", "run"]],
   [["keep", "run", "git", "log"]],
   [["keep", "run", "tig", "--"]],

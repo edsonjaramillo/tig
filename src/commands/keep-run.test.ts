@@ -26,7 +26,7 @@ const setup = (words: ReadonlyArray<string>, names: ReadonlyArray<string>) => {
   mkdirSync(join(root, "broken"));
   const config = join(root, "tig.yaml");
   writeFileSync(config, `keep:\n  repos:\n${entries.join("")}`, { mode: 0o600 });
-  return { config, names, words, jobs: 4, shell: false, dryRun: false, all: false };
+  return { config, names, words, jobs: 4, shell: false, dryRun: false, all: false, json: false };
 };
 
 const printed = TestConsole.logLines.pipe(Effect.map((lines) => lines.join("\n")));
@@ -120,4 +120,15 @@ it.live("prints finished results on interruption", () =>
     const output = yield* printed;
     expect(output).toBe("==> me/a (interrupted)\n==> me/b\nme/b\nran 1 · interrupted 1");
   }).pipe(Effect.provide(Layer.merge(TestLayer, TestConsole.layer))),
+);
+
+it.effect("prints only JSON with --json", () =>
+  Effect.gen(function* () {
+    yield* keepRun({ ...setup(["/bin/echo", "hi"], ["a", "missing"]), json: true });
+    const output = yield* printed;
+    expect(JSON.parse(output)).toMatchObject([
+      { name: "me/a", outcome: "ran", output: "hi\n", exitCode: 0, note: null },
+      { name: "me/missing", outcome: "skipped", note: "missing", exitCode: null },
+    ]);
+  }).pipe(Effect.provide(TestLayer)),
 );

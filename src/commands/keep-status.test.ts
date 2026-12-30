@@ -33,7 +33,15 @@ const setup = (withFailed: boolean): string => {
   return config;
 };
 
-const defaults = { names: [], jobs: 4, fetch: false, dirty: false, outOfSync: false, all: false };
+const defaults = {
+  names: [],
+  jobs: 4,
+  fetch: false,
+  dirty: false,
+  outOfSync: false,
+  all: false,
+  json: false,
+};
 
 it.effect.each([
   ["what needs attention", {}, ["dirty", "ahead", "missing"]],
@@ -66,5 +74,23 @@ it.effect("always shows failed repos, and exits 1", () =>
     expect(error._tag).toBe("AlreadyReported");
     expect(output).toContain("destination is not a git checkout");
     expect(output).toContain("clean 2 · dirty 1 · missing 1 · failed 1");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("prints every repo as JSON, with the same fields for each", () =>
+  Effect.gen(function* () {
+    const config = setup(true);
+    yield* Effect.flip(keepStatus(Object.assign({ config }, defaults, { json: true })));
+    const logged = yield* TestConsole.logLines;
+    const items: ReadonlyArray<object> = JSON.parse(logged.join("\n"));
+    expect(items).toMatchObject([
+      { name: "me/clean", worktree: "clean", branch: "main", sync: { state: "up-to-date" } },
+      { name: "me/dirty", worktree: "dirty" },
+      { name: "me/ahead", sync: { state: "ahead", ahead: 1, behind: 0 }, error: null },
+      { name: "me/missing", worktree: "missing", branch: null, sync: null, error: null },
+      { name: "me/failed", worktree: null, error: "destination is not a git checkout" },
+    ]);
+    const keys = items.map((item) => Object.keys(item).toSorted().join(" "));
+    expect(new Set(keys).size).toBe(1);
   }).pipe(Effect.provide(TestLayer)),
 );

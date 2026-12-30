@@ -42,6 +42,7 @@ const setup = (hook: string) => {
     verbose: false,
     hookTimeout: undefined,
     all: false,
+    json: false,
   } as const;
 };
 
@@ -118,4 +119,22 @@ it.live("reports what was done and what was cut short on interruption", () =>
     expect(stdout).toMatch(/me\/missing +interrupted +during: .*keep hooks post-clone me\/missing/);
     expect(stdout).toContain("interrupted 1 · up-to-date 1");
   }).pipe(Effect.provide(Layer.merge(TestLayer, TestConsole.layer))),
+);
+
+it.effect("prints only JSON with --json, including quiet repos and hook output", () =>
+  Effect.gen(function* () {
+    yield* Effect.flip(keepApply({ ...setup("echo oops; false"), json: true }));
+    const { stdout, stderr } = yield* printed;
+    expect(JSON.parse(stdout)).toMatchObject([
+      { name: "me/present", outcome: "up-to-date", hookRuns: [], retry: null },
+      {
+        name: "me/missing",
+        destination: "<root>/missing",
+        outcome: "failed",
+        hookRuns: [{ command: "echo oops; false", output: "oops\n" }],
+        retry: "post-clone",
+      },
+    ]);
+    expect(stderr).toBe("");
+  }).pipe(Effect.provide(TestLayer)),
 );

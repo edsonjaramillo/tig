@@ -30,7 +30,7 @@ it.effect("creates a valid, private config and its directory, once", () =>
     expect(result).toEqual({ created: true });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const config = yield* loadConfig(file);
-    expect(config).toEqual({ keep: [] });
+    expect(config).toEqual({ keep: [], protocol: "https" });
 
     const before = readFileSync(file, "utf8");
     const error = yield* Effect.flip(addStarter(file));

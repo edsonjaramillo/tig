@@ -3,6 +3,7 @@ import { Console, Effect, Stream } from "effect";
 import type { KeptRepo } from "../keep/resolve";
 import { notRun, runForRepo } from "../keep/run";
 import type { RunReport } from "../keep/run";
+import { printJson } from "../output/json";
 import { makeProgress } from "../output/progress";
 import { formatSummary } from "../output/summary";
 import { oneLine } from "../output/table";
@@ -31,9 +32,10 @@ export const keepRun = Effect.fnUntraced(function* (options: {
   readonly dryRun: boolean;
   readonly jobs: number;
   readonly all: boolean;
+  readonly json: boolean;
 }) {
-  const { repos, nameOf } = yield* selectKept(options);
-  if (repos.length === 0) {
+  const { repos, nameOf, identify } = yield* selectKept(options);
+  if (repos.length === 0 && !options.json) {
     return;
   }
 
@@ -45,7 +47,7 @@ export const keepRun = Effect.fnUntraced(function* (options: {
   const print = (repo: KeptRepo) =>
     Effect.suspend(() => {
       const report = reports.get(repo);
-      if (report === undefined || printed.has(repo)) {
+      if (options.json || report === undefined || printed.has(repo)) {
         return Effect.void;
       }
       printed.add(repo);
@@ -55,6 +57,14 @@ export const keepRun = Effect.fnUntraced(function* (options: {
         : Console.log(formatReport(nameOf(repo), report, command));
     });
   const printSummary = Effect.suspend(() => {
+    if (options.json) {
+      return printJson(
+        repos.map((repo) => ({
+          ...identify(repo),
+          ...(reports.get(repo) ?? notRun({ outcome: "interrupted", note: "not started" })),
+        })),
+      );
+    }
     const counts = { ran: 0, "would run": 0, skipped: 0, failed: 0, interrupted: 0 };
     for (const { outcome } of reports.values()) {
       counts[outcome]++;

@@ -5,6 +5,7 @@ import { applyRepo } from "../keep/apply";
 import type { Report } from "../keep/apply";
 import type { HookKind, Operation } from "../keep/plan";
 import type { KeptRepo } from "../keep/resolve";
+import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { makeProgress } from "../output/progress";
 import { formatSummary } from "../output/summary";
@@ -35,6 +36,15 @@ const operationOf = (options: ApplyCommand): Operation => {
     case "keep hooks":
       return { type: "hooks", kind: options.kind };
   }
+};
+
+/** For JSON, which lists every repo even after an interruption. */
+const NOT_STARTED: Report = {
+  outcome: "interrupted",
+  notes: ["not started"],
+  warnings: [],
+  hookRuns: [],
+  retry: undefined,
 };
 
 interface Result {
@@ -99,10 +109,11 @@ export const keepApply = Effect.fnUntraced(function* (
     readonly verbose: boolean;
     readonly hookTimeout: number | undefined;
     readonly all: boolean;
+    readonly json: boolean;
   },
 ) {
-  const { repos, nameOf } = yield* selectKept(options);
-  if (repos.length === 0) {
+  const { repos, nameOf, identify } = yield* selectKept(options);
+  if (repos.length === 0 && !options.json) {
     return;
   }
 
@@ -110,15 +121,18 @@ export const keepApply = Effect.fnUntraced(function* (
   const operation = operationOf(options);
   // By repo. Repos that are still being worked on count as interrupted.
   const reports = new Map<KeptRepo, Report>();
-  const print = Effect.suspend(() =>
-    printResults(
-      repos.flatMap((repo) => {
-        const report = reports.get(repo);
-        return report === undefined ? [] : [{ repo, name: nameOf(repo), report }];
-      }),
-      options,
-    ),
-  );
+  const print = Effect.suspend(() => {
+    if (options.json) {
+      return printJson(
+        repos.map((repo) => ({ ...identify(repo), ...(reports.get(repo) ?? NOT_STARTED) })),
+      );
+    }
+    const results = repos.flatMap((repo) => {
+      const report = reports.get(repo);
+      return report === undefined ? [] : [{ repo, name: nameOf(repo), report }];
+    });
+    return printResults(results, options);
+  });
 
   yield* Effect.gen(function* () {
     const progress = yield* makeProgress(process.stderr, repos.length);

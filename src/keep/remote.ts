@@ -95,3 +95,60 @@ export const parseRepo = ({
         : `https://${remote.host}/${remote.path}.git`,
   });
 };
+
+/** Whether this is unmistakably a remote URL, rather than a path or a git `insteadOf` shortcut. */
+export const isRemoteUrl = (input: string): boolean =>
+  input.includes("://") || SCP_LIKE.test(input);
+
+const withoutSuffix = (url: string): string => url.replace(/\/+$/, "").replace(/\.git$/, "");
+
+/** Removes secrets from a URL. Anything else is returned as it is. */
+export const withoutCredentials = (input: string): string => {
+  const url = input.includes("://") ? URL.parse(input) : null;
+  if (url === null) {
+    return input;
+  }
+  // For ssh the user is part of the address, not a secret.
+  const isHttp = url.protocol === "http:" || url.protocol === "https:";
+  const hasSecret = isHttp
+    ? url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== ""
+    : url.password !== "";
+  if (!hasSecret) {
+    return input;
+  }
+  url.password = "";
+  if (isHttp) {
+    url.username = "";
+    url.search = "";
+    url.hash = "";
+  }
+  return url.href;
+};
+
+/**
+ * Turns a repo or remote URL into a config `repo` value: without credentials, and as shorthand if
+ * that clones from the same URL. Returns `undefined` for local paths.
+ */
+export const toRepoValue = ({
+  repo,
+  protocol,
+}: {
+  readonly repo: string;
+  readonly protocol: "https" | "ssh";
+}): string | undefined => {
+  if (Result.isSuccess(parseRepo({ repo, protocol })) && !isRemoteUrl(repo)) {
+    return repo;
+  }
+  const origin = parseOrigin(repo);
+  if (origin === undefined) {
+    return undefined;
+  }
+  // The config needs a user in host:path.
+  const url = isRemoteUrl(repo) ? withoutCredentials(repo) : `git@${repo}`;
+  const { host, path } = origin.remote;
+  const shorthand = host === "github.com" ? path : `${host}/${path}`;
+  const parsed = parseRepo({ repo: shorthand, protocol });
+  return Result.isSuccess(parsed) && withoutSuffix(parsed.success.cloneUrl) === withoutSuffix(url)
+    ? shorthand
+    : url;
+};
