@@ -49,6 +49,22 @@ export const gitSandbox = (): { readonly root: string } => {
   return sandbox;
 };
 
+/** Clones a new remote to `<root>/proj`, with helpers to push what the clone doesn't know yet. */
+export const cloneProject = (root: string) => {
+  const { url, work, bare } = createRemote({ root, name: "proj" });
+  const proj = join(root, "proj");
+  git(root, "clone", "-q", url, proj);
+  /** Pushes a commit to a branch, created from main if needed, and returns its hash. */
+  const push = (branch: string, file = branch.replaceAll("/", "-")): string => {
+    const exists = git(work, "branch", "--list", branch) !== "";
+    git(work, "switch", "-q", ...(exists ? [branch] : ["-c", branch, "main"]));
+    commitFile({ dir: work, file });
+    git(work, "push", "-q", "origin", branch);
+    return git(work, "rev-parse", "HEAD");
+  };
+  return { proj, url, bare, push };
+};
+
 /** Creates a bare remote with one commit on `main`, and a clone to push more from. */
 export const createRemote = ({ root, name }: { readonly root: string; readonly name: string }) => {
   const bare = join(root, "remotes", `${name}.git`);

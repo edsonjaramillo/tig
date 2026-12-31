@@ -1,6 +1,6 @@
 import { BunServices } from "@effect/platform-bun";
 import { message, text as plain } from "@optique/core/message";
-import { Effect, Layer, Result } from "effect";
+import { Clock, Effect, Layer, Option, Result } from "effect";
 
 import { parseConfig, readIfExists } from "./config/load";
 import { envVar, locateConfig } from "./config/path";
@@ -114,7 +114,7 @@ const suggestion = (text: string, description: string) => ({
   description: [plain(description)],
 });
 
-/** Branches that a new worktree of the repo at `dir` can check out, newest first. */
+/** Branches of the repo at `dir`, here or on origin, that no worktree has checked out. */
 const completeBranches = Effect.fnUntraced(function* (dir: string, prefix: string) {
   const refs = yield* (yield* Git).refs(dir);
   const names = new Set(refs.map(({ name }) => name));
@@ -141,6 +141,73 @@ export const completeRefs = Effect.fnUntraced(function* (dir: string, prefix: st
         : [name.slice("refs/remotes/".length), "on origin"];
     return text.startsWith(prefix) ? [suggestion(text, `${place}, ${age}`)] : [];
   });
+});
+
+interface Typing {
+  readonly dir: string;
+  readonly prefix: string;
+  /** The arguments before the one being completed. */
+  readonly words: ReadonlyArray<string>;
+}
+
+/** Completes the argument of `branch switch`. */
+export const completeSwitchTargets = ({ dir, prefix, words }: Typing) =>
+  words.at(-1) === "--config" ? Effect.succeed([]) : completeBranches(dir, prefix);
+
+/** How long to look for merged branches, which is slow if there are many old ones. */
+const MERGED_BUDGET_MS = 500;
+
+/** Completes the arguments of `branch delete`: branches it accepts, some only with `--force`. */
+export const completeDeletableBranches = Effect.fnUntraced(function* ({
+  dir,
+  prefix,
+  words,
+}: Typing) {
+  if (words.at(-1) === "--config") {
+    return [];
+  }
+  const git = yield* Git;
+  const typed = new Set(words.slice(words.indexOf("delete") + 1));
+  const head = yield* git.originHead(dir);
+  const refs = yield* git.refs(dir);
+  const into = refs.find(({ name }) => name === `${ORIGIN}${head}`)?.name;
+  const candidates = refs.flatMap(({ name, checkedOut, age }) => {
+    const branch = name.startsWith(LOCAL) ? name.slice(LOCAL.length) : undefined;
+    return branch === undefined ||
+      checkedOut ||
+      branch === head ||
+      typed.has(branch) ||
+      !branch.startsWith(prefix)
+      ? []
+      : [{ name, branch, age }];
+  });
+  const deadline = (yield* Clock.currentTimeMillis) + MERGED_BUDGET_MS;
+  return yield* Effect.forEach(
+    candidates,
+    Effect.fnUntraced(function* ({ name, branch, age }) {
+      const commit = yield* git.resolveCommit(dir, name);
+      if (commit === undefined) {
+        return suggestion(branch, age);
+      }
+      if (into !== undefined) {
+        const left = deadline - (yield* Clock.currentTimeMillis);
+        const isMerged =
+          left > 0
+            ? yield* git.isMerged(dir, { commit, into }).pipe(Effect.timeoutOption(left))
+            : Option.none();
+        if (Option.isNone(isMerged)) {
+          return suggestion(branch, age);
+        }
+        if (isMerged.value) {
+          return suggestion(branch, `merged, ${age}`);
+        }
+      }
+      return (yield* git.hasUnreachableCommits(dir, commit, [branch]))
+        ? suggestion(branch, "unpushed commits")
+        : suggestion(branch, `not merged, ${age}`);
+    }),
+    { concurrency: 8 },
+  );
 });
 
 /** Completes the first argument of `worktree add`, given the `words` before it. */
@@ -191,6 +258,28 @@ const GitLive = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
 export const suggestRefs = (prefix: string) =>
   Effect.runPromise(
     completeRefs(process.cwd(), prefix).pipe(
+      Effect.provide(GitLive),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestSwitchTargets = (prefix: string) =>
+  Effect.runPromise(
+    completeSwitchTargets({ dir: process.cwd(), prefix, words: process.argv.slice(2, -1) }).pipe(
+      Effect.provide(GitLive),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestDeletableBranches = (prefix: string) =>
+  Effect.runPromise(
+    completeDeletableBranches({
+      dir: process.cwd(),
+      prefix,
+      words: process.argv.slice(2, -1),
+    }).pipe(
       Effect.provide(GitLive),
       Effect.catchCause(() => Effect.succeed([])),
     ),

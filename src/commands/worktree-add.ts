@@ -4,6 +4,16 @@ import { envVar } from "../config/path";
 import { shellPath, tildePath } from "../output/path";
 import { Git } from "../services/git";
 import type { WorktreeStart } from "../services/git";
+import {
+  fetchOrigin,
+  fetchStart,
+  findLocalBranch,
+  findOriginBranch,
+  isOnOrigin,
+  requireBranchName,
+  requireCommit,
+  resolveStart,
+} from "./branch-lookup";
 import { CommandError } from "./failure";
 
 interface Options {
@@ -27,41 +37,10 @@ interface Plan {
 const CREATE = ["created", "create"] as const;
 const CHECK_OUT = ["checked out", "check out"] as const;
 
-/** Whether a revision names something that fetching from origin can move. */
-const isOnOrigin = (ref: string): boolean => /^(?:(?:refs\/)?remotes\/)?origin(?:\/|$)/.test(ref);
-
 const directoryName = ({ target, detach }: Options): string =>
   detach
     ? target.replace(/^origin\//, "").replaceAll(/[^\p{L}\p{N}._-]+/gu, "-")
     : target.replaceAll("/", "-");
-
-/** Fetches from origin; `lastKnown` is what `--no-fetch` would use instead. */
-const fetchOrigin = Effect.fnUntraced(function* (dir: string, lastKnown: string) {
-  const git = yield* Git;
-  yield* Console.error("fetching origin");
-  yield* git.fetch(dir).pipe(
-    Effect.mapError((error) =>
-      CommandError.make({
-        message: `can't fetch from origin: ${error.message}; use --no-fetch to start from ${lastKnown}`,
-      }),
-    ),
-  );
-});
-
-/** Resolves a revision the user gave, suggesting the one on origin if only that exists. */
-const requireCommit = Effect.fnUntraced(function* (dir: string, ref: string) {
-  const git = yield* Git;
-  const commit = yield* git.resolveCommit(dir, ref);
-  if (commit !== undefined) {
-    return commit;
-  }
-  const onOrigin = `origin/${ref}`;
-  const hint =
-    (yield* git.resolveCommit(dir, `refs/remotes/${onOrigin}`)) === undefined
-      ? ""
-      : `; did you mean ${onOrigin}?`;
-  return yield* CommandError.make({ message: `can't find a commit named ${ref}${hint}` });
-});
 
 const planDetached = Effect.fnUntraced(function* (dir: string, ref: string, canFetch: boolean) {
   const git = yield* Git;
@@ -77,54 +56,11 @@ const planDetached = Effect.fnUntraced(function* (dir: string, ref: string, canF
   } satisfies Plan;
 });
 
-/** Finds the default branch of origin, asking origin only if that was never recorded. */
-const defaultStart = Effect.fnUntraced(function* (dir: string, canFetch: boolean) {
-  const git = yield* Git;
-  let head = yield* git.originHead(dir);
-  if (head === undefined && canFetch) {
-    // Origin may not have one, which is reported below.
-    yield* git.refreshOriginHead(dir).pipe(Effect.ignore);
-    head = yield* git.originHead(dir);
-  }
-  if (head === undefined) {
-    return yield* CommandError.make({
-      message: "the default branch of origin is unknown; pass a starting point with --from",
-    });
-  }
-  const startPoint = `refs/remotes/origin/${head}`;
-  const commit = yield* git.resolveCommit(dir, startPoint);
-  if (commit === undefined) {
-    return yield* CommandError.make({
-      message: `origin/${head}, the last known default branch, doesn't exist; run \`git remote set-head origin --auto\`, or pass --from`,
-    });
-  }
-  return { startPoint, commit, shown: `origin/${head}` };
-});
-
-/** The commit of a branch, given the start of its full ref. */
-const findBranch = Effect.fnUntraced(function* (dir: string, prefix: string, branch: string) {
-  const git = yield* Git;
-  const ref = `${prefix}${branch}`;
-  const commit = yield* git.resolveCommit(dir, ref);
-  if (commit === undefined) {
-    return undefined;
-  }
-  // Refs are files, so on macOS git also finds them in a different case.
-  const names = (yield* git.refs(dir)).map(({ name }) => name);
-  const other = names.find((name) => name.toLowerCase() === ref.toLowerCase());
-  return names.includes(ref) || other === undefined
-    ? commit
-    : yield* CommandError.make({
-        message: `${branch} differs only in case from the existing branch ${other.slice(prefix.length)}`,
-      });
-});
-
 const planBranch = Effect.fnUntraced(function* (
   dir: string,
   { target: branch, from }: Options,
   { hasOrigin, canFetch }: { readonly hasOrigin: boolean; readonly canFetch: boolean },
 ) {
-  const git = yield* Git;
   const rejectFrom = (place: string) =>
     from === undefined
       ? Effect.void
@@ -132,7 +68,7 @@ const planBranch = Effect.fnUntraced(function* (
           message: `${branch} already exists ${place}; leave out --from to check it out, or choose another name`,
         });
 
-  const local = yield* findBranch(dir, "refs/heads/", branch);
+  const local = yield* findLocalBranch(dir, branch);
   if (local !== undefined) {
     yield* rejectFrom("locally");
     return {
@@ -149,15 +85,10 @@ const planBranch = Effect.fnUntraced(function* (
     });
   }
   if (canFetch) {
-    const head = yield* git.originHead(dir);
-    const start = from ?? (head === undefined ? "" : `origin/${head}`);
-    yield* fetchOrigin(
-      dir,
-      isOnOrigin(start) ? `the last known ${start}` : "what was last fetched",
-    );
+    yield* fetchStart(dir, from);
   }
 
-  const remote = yield* findBranch(dir, "refs/remotes/origin/", branch);
+  const remote = yield* findOriginBranch(dir, branch, canFetch);
   if (remote !== undefined) {
     yield* rejectFrom("on origin");
     return {
@@ -168,18 +99,7 @@ const planBranch = Effect.fnUntraced(function* (
     } satisfies Plan;
   }
 
-  if (canFetch && (yield* git.isUnfetchedBranch(dir, branch))) {
-    return yield* CommandError.make({
-      message: `${branch} exists on origin, but this clone doesn't fetch it; run \`git remote set-branches --add origin ${branch}\` first`,
-    });
-  }
-
-  const { startPoint, commit, shown } =
-    from === undefined
-      ? yield* defaultStart(dir, canFetch)
-      : yield* requireCommit(dir, from).pipe(
-          Effect.map((hash) => ({ startPoint: hash, commit: hash, shown: from })),
-        );
+  const { startPoint, commit, shown } = yield* resolveStart(dir, from, canFetch);
   return {
     start: { kind: "new", branch, startPoint },
     commit,
@@ -223,9 +143,7 @@ export const worktreeAdd = Effect.fnUntraced(function* (options: Options) {
   const home = yield* envVar("HOME");
   const worktrees = yield* git.worktrees(dir);
   if (!detach) {
-    if (!(yield* git.isBranchName(dir, target))) {
-      return yield* CommandError.make({ message: `"${target}" is not a valid branch name` });
-    }
+    yield* requireBranchName(dir, target);
     // Before looking at the destination, which is probably that same worktree.
     const other = worktrees.find(({ branch }) => branch === target);
     if (other !== undefined) {

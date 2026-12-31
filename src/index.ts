@@ -4,6 +4,9 @@ import { Console, Effect, Layer } from "effect";
 
 import { cli, cliOptions } from "./cli";
 import type { Invocation } from "./cli";
+import { branchCreate } from "./commands/branch-create";
+import { branchDelete } from "./commands/branch-delete";
+import { branchSwitch } from "./commands/branch-switch";
 import { configCheck } from "./commands/config-check";
 import { configInit } from "./commands/config-init";
 import { configPath } from "./commands/config-path";
@@ -47,6 +50,12 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       const [repo, directory] = invocation.target;
       return yield* repoClone({ repo, directory, ssh: invocation.ssh });
     }
+    case "branch create":
+      return yield* branchCreate(invocation);
+    case "branch switch":
+      return yield* branchSwitch(invocation);
+    case "branch delete":
+      return yield* branchDelete(invocation);
     case "worktree add": {
       const [target, directory] = invocation.target;
       return yield* worktreeAdd({ ...invocation, target, directory });

@@ -8,13 +8,17 @@ import { formatMessage } from "@optique/core/message";
 import { Effect, Layer } from "effect";
 
 import {
+  completeDeletableBranches,
   completeLinkedWorktrees,
   completeOwnRepos,
   completeRefs,
   completeRepos,
+  completeSwitchTargets,
   completeWorktreeTargets,
+  suggestDeletableBranches,
   suggestLinkedWorktrees,
   suggestRefs,
+  suggestSwitchTargets,
   suggestWorktreeTargets,
 } from "./complete";
 import { layer as GitLayer } from "./services/git";
@@ -139,6 +143,60 @@ it.effect.each([
   }).pipe(Effect.provide(GitTest)),
 );
 
+it.effect("completes branches that aren't checked out for branch switch", () =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    git(dir, "worktree", "add", "-q", join(sandbox.root, "linked"), "mine");
+    const words = ["branch", "switch"];
+    const found = yield* completeSwitchTargets({ dir, prefix: "", words });
+    const shown = found.map(({ text, description }) => [text, formatMessage(description)]);
+    expect(Object.fromEntries(shown)).toEqual({
+      both: expect.stringMatching(/^local, .+ ago$/),
+      theirs: expect.stringMatching(/^on origin, .+ ago$/),
+    });
+    const none = yield* completeSwitchTargets({ dir, prefix: "", words: [...words, "--config"] });
+    expect(none).toEqual([]);
+  }).pipe(Effect.provide(GitTest)),
+);
+
+it.effect("completes branches that can be deleted, saying if they are merged", () =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    for (const branch of ["squashed", "pushed", "unpushed"]) {
+      git(dir, "switch", "-q", "--no-track", "-c", branch, "origin/main");
+      commitFile({ dir, file: branch });
+    }
+    git(dir, "push", "-q", "origin", "pushed");
+    git(dir, "switch", "-q", "main");
+    git(dir, "merge", "-q", "--squash", "squashed");
+    git(dir, "commit", "-q", "-m", "squash");
+    git(dir, "push", "-q", "origin", "main");
+    git(dir, "switch", "-q", "both");
+    const complete = (prefix: string, ...typed: ReadonlyArray<string>) =>
+      completeDeletableBranches({ dir, prefix, words: ["branch", "delete", ...typed] }).pipe(
+        Effect.map((found) =>
+          Object.fromEntries(
+            found.map(({ text, description }) => [text, formatMessage(description)]),
+          ),
+        ),
+      );
+    const all = yield* complete("");
+    expect(all).toEqual({
+      mine: expect.stringMatching(/^merged, .+ ago$/),
+      pushed: expect.stringMatching(/^not merged, .+ ago$/),
+      squashed: expect.stringMatching(/^merged, .+ ago$/),
+      unpushed: "unpushed commits",
+    });
+    const rest = yield* complete("", "-f", "mine", "pushed");
+    expect(Object.keys(rest).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "squashed",
+      "unpushed",
+    ]);
+    const matching = yield* complete("un");
+    expect(matching).toEqual({ unpushed: "unpushed commits" });
+  }).pipe(Effect.provide(GitTest)),
+);
+
 it.effect("describes refs by place and age, newest first", () =>
   Effect.gen(function* () {
     const dir = cloneWithRefs();
@@ -180,6 +238,8 @@ it.effect("completes linked worktrees by branch, or by path without one", () =>
 it("suggests no branches or refs outside a repo", async () => {
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(sandbox.root);
   expect(await suggestRefs("")).toEqual([]);
+  expect(await suggestSwitchTargets("")).toEqual([]);
+  expect(await suggestDeletableBranches("")).toEqual([]);
   expect(await suggestWorktreeTargets("")).toEqual([]);
   expect(await suggestLinkedWorktrees("")).toEqual([]);
   cwd.mockRestore();

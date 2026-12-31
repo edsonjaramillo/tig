@@ -46,14 +46,16 @@ interface Ref {
   readonly age: string;
 }
 
-/** What to check out in a new worktree. */
-export type WorktreeStart =
+/** A branch to check out, which may have to be created first. */
+export type BranchStart =
   | { readonly kind: "local"; readonly branch: string }
   /** Creates a branch that tracks the one with the same name on origin. */
   | { readonly kind: "origin"; readonly branch: string }
   /** Creates a branch without an upstream. */
-  | { readonly kind: "new"; readonly branch: string; readonly startPoint: string }
-  | { readonly kind: "detached"; readonly commit: string };
+  | { readonly kind: "new"; readonly branch: string; readonly startPoint: string };
+
+/** What to check out in a new worktree. */
+export type WorktreeStart = BranchStart | { readonly kind: "detached"; readonly commit: string };
 
 const NETWORK_TIMEOUT: Duration.Input = "2 minutes";
 /** Long, because big repos take a while. It only has to end a stalled clone or push eventually. */
@@ -76,6 +78,18 @@ const BASE_ENV = {
   // Reading the status shouldn't take locks another git process may need.
   GIT_OPTIONAL_LOCKS: "0",
   ...UNSET_GIT_ENV,
+};
+
+/** Makes the commits that `isMerged` writes the same every time, so they don't pile up. */
+const SQUASH_ENV = {
+  GIT_AUTHOR_NAME: "twig",
+  GIT_AUTHOR_EMAIL: "twig",
+  GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
+  GIT_COMMITTER_NAME: "twig",
+  GIT_COMMITTER_EMAIL: "twig",
+  GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
+  // In a partial clone, fail instead of downloading what is missing.
+  GIT_NO_LAZY_FETCH: "1",
 };
 
 /** Runs the `git` binary without prompts. `dir` is always the checkout to work in. */
@@ -126,6 +140,10 @@ export class Git extends Context.Service<
      * branches. Uses the network, but only in such a clone.
      */
     isUnfetchedBranch(dir: string, branch: string): Effect.Effect<boolean, GitError>;
+    /** Asks origin whether it has a branch now. Uses the network. */
+    originHasBranch(dir: string, branch: string): Effect.Effect<boolean, GitError>;
+    /** Whether names that differ only in case can be the same branch. */
+    ignoresCase(dir: string): Effect.Effect<boolean, GitError>;
     /** The hash of the commit `revision` leads to, or `undefined` if there is none. */
     resolveCommit(dir: string, revision: string): Effect.Effect<string | undefined, GitError>;
     /** The abbreviated hash of a commit, and its age, e.g. `3 days ago`. */
@@ -158,13 +176,40 @@ export class Git extends Context.Service<
         readonly force: boolean;
       },
     ): Effect.Effect<void, GitError>;
+    /** Creates a branch without an upstream, leaving HEAD alone. */
+    createBranch(
+      dir: string,
+      options: { readonly branch: string; readonly startPoint: string },
+    ): Effect.Effect<void, GitError>;
+    /**
+     * Checks out a branch in the current worktree, keeping local changes. Fails without touching
+     * anything if that would overwrite local changes, untracked files or ignored ones.
+     */
+    switchBranch(dir: string, start: BranchStart): Effect.Effect<void, GitError>;
+    /** Fails like `switchBranch` if local changes are in the way of `commit`; may name only one. */
+    checkSwitch(dir: string, commit: string): Effect.Effect<void, GitError>;
+    /**
+     * The branch checked out before the current one, even if it's deleted by now, or a hash if HEAD
+     * was detached. `undefined` if there was none.
+     */
+    previousBranch(dir: string): Effect.Effect<string | undefined, GitError>;
+    /** How many commits HEAD has that are neither in `commit` nor on any remote-tracking branch. */
+    countUnpushed(dir: string, commit: string): Effect.Effect<number, GitError>;
+    /**
+     * Whether `into` contains `commit`, or a single commit with the same combined changes, as a
+     * squash merge makes. Misses merges that changed something. Doesn't use the network.
+     */
+    isMerged(
+      dir: string,
+      options: { readonly commit: string; readonly into: string },
+    ): Effect.Effect<boolean, GitError>;
     /** Deletes a local branch and its config, even if that loses commits. */
     deleteBranch(dir: string, branch: string): Effect.Effect<void, GitError>;
-    /** Whether `commit` leads to commits on no tag and no branch, not counting `exceptBranch`. */
+    /** Whether `commit` leads to commits on no tag and no branch, not counting `exceptBranches`. */
     hasUnreachableCommits(
       dir: string,
       commit: string,
-      exceptBranch?: string,
+      exceptBranches?: ReadonlyArray<string>,
     ): Effect.Effect<boolean, GitError>;
     /** Ignored files; a fully ignored directory is listed once, with a slash at the end. */
     ignoredFiles(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
@@ -197,6 +242,42 @@ const worktreeArgs = (destination: string, start: WorktreeStart): ReadonlyArray<
   }
 };
 
+const switchArgs = (start: BranchStart): ReadonlyArray<string> => {
+  switch (start.kind) {
+    case "local":
+      return ["--no-guess", start.branch];
+    case "origin":
+      return ["--track", "-c", start.branch, `refs/remotes/origin/${start.branch}`];
+    case "new":
+      return ["--no-track", "-c", start.branch, start.startPoint];
+  }
+};
+
+/** Names the files in the way, if that's why git failed. */
+const explainConflict =
+  (what: string) =>
+  (error: GitError): GitError => {
+    // Git lists the files on lines indented with a tab, except that read-tree quotes just one.
+    // Hooks can print such lines too, so only look below git's own messages.
+    const lists = error.message.matchAll(
+      /would (?:be (?:overwritten|removed) by \w+|lose untracked files in them):\n((?:\t.+(?:\n|$))+)/g,
+    );
+    const listed = [...lists].flatMap(([, list = ""]) =>
+      list
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => line.slice(1)),
+    );
+    const quoted = /error: (?:Entry|Untracked working tree file) '(.+)' /.exec(error.message);
+    const files = listed.length === 0 && quoted !== null ? [quoted[1]] : listed;
+    return files.length === 0
+      ? error
+      : GitError.make({
+          message: `local changes are in the way of ${what}: ${files.join(", ")}`,
+          exitCode: error.exitCode,
+        });
+  };
+
 export const layer = Layer.effect(
   Git,
   Effect.gen(function* () {
@@ -205,16 +286,13 @@ export const layer = Layer.effect(
     const run = Effect.fnUntraced(function* (
       dir: string,
       args: ReadonlyArray<string>,
-      sshCommand?: string,
+      env: Readonly<Record<string, string | undefined>> = {},
     ) {
       const label = `git ${args[0] ?? ""}`;
       const [stdout, stderr, exitCode] = yield* spawner
         .spawn(
           ChildProcess.make("git", ["-C", dir, ...args], {
-            env:
-              sshCommand === undefined
-                ? BASE_ENV
-                : Object.assign({ GIT_SSH_COMMAND: sshCommand }, BASE_ENV),
+            env: { ...env, ...BASE_ENV },
             extendEnv: true,
             stdin: "ignore",
             forceKillAfter: "5 seconds",
@@ -252,8 +330,12 @@ export const layer = Layer.effect(
     });
 
     /** For queries where git exits 1 to say "not set". */
-    const query = (dir: string, args: ReadonlyArray<string>) =>
-      run(dir, args).pipe(
+    const query = (
+      dir: string,
+      args: ReadonlyArray<string>,
+      env?: Readonly<Record<string, string>>,
+    ) =>
+      run(dir, args, env).pipe(
         Effect.catchIf(
           (error) => error.exitCode === 1,
           () => Effect.succeed(""),
@@ -289,7 +371,8 @@ export const layer = Layer.effect(
       args: ReadonlyArray<string>,
       sshCommand: string | undefined,
     ) {
-      return yield* run(dir, args, sshCommand).pipe(
+      const env = sshCommand === undefined ? {} : { GIT_SSH_COMMAND: sshCommand };
+      return yield* run(dir, args, env).pipe(
         Effect.timeoutOrElse({
           duration: timeout,
           orElse: () =>
@@ -339,6 +422,55 @@ export const layer = Layer.effect(
       ]);
       const [own, common] = output.split("\n");
       return own !== common;
+    });
+
+    const originHasBranch = Effect.fnUntraced(function* (dir: string, branch: string) {
+      const sshCommand = yield* batchSshCommand(dir);
+      const found = yield* runWithin(
+        NETWORK_TIMEOUT,
+        dir,
+        ["ls-remote", "origin", `refs/heads/${branch}`],
+        sshCommand,
+      );
+      return found !== "";
+    });
+
+    const deleteBranch = (dir: string, branch: string) =>
+      run(dir, ["branch", "--quiet", "-D", "--", branch]).pipe(
+        Effect.asVoid,
+        Effect.uninterruptible,
+      );
+
+    const switchBranch = Effect.fnUntraced(function* (dir: string, start: BranchStart) {
+      // By default git overwrites ignored files, such as .env.
+      const change = (args: ReadonlyArray<string>) =>
+        run(dir, ["switch", "--quiet", "--no-overwrite-ignore", ...args]);
+      // Before the first commit HEAD may already point to the new branch.
+      if (start.kind === "local" || (yield* commitOf(dir, "HEAD")) === undefined) {
+        yield* change(switchArgs(start));
+        return;
+      }
+      // `git switch -c` updates the files first, and leaves them that way if it then can't create
+      // the branch, for example `feat` when there is a `feat/x`.
+      const { branch } = start;
+      yield* run(dir, [
+        "branch",
+        "--quiet",
+        ...(start.kind === "origin"
+          ? ["--track", "--", branch, `refs/remotes/origin/${branch}`]
+          : ["--no-track", "--", branch, start.startPoint]),
+      ]);
+      yield* change(["--no-guess", branch]).pipe(
+        Effect.tapError(() =>
+          symbolicRef(dir, "HEAD", "refs/heads/").pipe(
+            // A failing hook doesn't undo the switch.
+            Effect.flatMap((current) =>
+              current === branch ? Effect.void : deleteBranch(dir, branch),
+            ),
+            Effect.ignore,
+          ),
+        ),
+      );
     });
 
     return Git.of({
@@ -424,16 +556,7 @@ export const layer = Layer.effect(
           Effect.asVoid,
           // Stopping git halfway would leave some files updated and HEAD behind.
           Effect.uninterruptible,
-          Effect.mapError((error) => {
-            // Git lists the files in the way on lines indented with a tab.
-            const files = [...error.message.matchAll(/^\t(.+)$/gm)].map(([, file]) => file);
-            return files.length === 0
-              ? error
-              : GitError.make({
-                  message: `local changes are in the way of incoming commits: ${files.join(", ")}`,
-                  exitCode: error.exitCode,
-                });
-          }),
+          Effect.mapError(explainConflict("incoming commits")),
         ),
       hasCommits: (dir) => commitOf(dir, "HEAD").pipe(Effect.map((commit) => commit !== undefined)),
       addOrigin: (dir, url) => run(dir, ["remote", "add", "origin", url]).pipe(Effect.asVoid),
@@ -461,15 +584,13 @@ export const layer = Layer.effect(
         if (refspecs?.includes("refs/heads/*:refs/remotes/origin/*") === true) {
           return false;
         }
-        const sshCommand = yield* batchSshCommand(dir);
-        const found = yield* runWithin(
-          NETWORK_TIMEOUT,
-          dir,
-          ["ls-remote", "origin", `refs/heads/${branch}`],
-          sshCommand,
-        );
-        return found !== "";
+        return yield* originHasBranch(dir, branch);
       }),
+      originHasBranch,
+      ignoresCase: (dir) =>
+        query(dir, ["config", "--type=bool", "--get", "core.ignoreCase"]).pipe(
+          Effect.map((value) => value === "true"),
+        ),
       resolveCommit: (dir, revision) =>
         query(dir, [
           "rev-parse",
@@ -526,19 +647,90 @@ export const layer = Layer.effect(
           // Stopping git halfway would leave some of the files.
           Effect.uninterruptible,
         ),
-      deleteBranch: (dir, branch) =>
-        run(dir, ["branch", "--quiet", "-D", "--", branch]).pipe(
-          Effect.asVoid,
+      createBranch: (dir, { branch, startPoint }) =>
+        run(dir, ["branch", "--quiet", "--no-track", "--", branch, startPoint]).pipe(Effect.asVoid),
+      switchBranch: (dir, start) =>
+        switchBranch(dir, start).pipe(
+          // Stopping git halfway would leave some files updated and HEAD behind.
           Effect.uninterruptible,
+          Effect.mapError(explainConflict("switching")),
         ),
-      hasUnreachableCommits: (dir, commit, exceptBranch) =>
+      checkSwitch: (dir, commit) =>
+        // Like `git status`, notice files that were touched but not changed.
+        run(dir, ["update-index", "-q", "--refresh"]).pipe(
+          Effect.ignore,
+          Effect.andThen(run(dir, ["read-tree", "--dry-run", "-m", "-u", "HEAD", commit])),
+          Effect.asVoid,
+          Effect.mapError(explainConflict("switching")),
+        ),
+      previousBranch: (dir) =>
+        run(dir, ["check-ref-format", "--branch", "@{-1}"]).pipe(
+          Effect.catchIf(
+            (error) => error.exitCode !== undefined,
+            () => Effect.undefined,
+          ),
+        ),
+      countUnpushed: (dir, commit) =>
+        run(dir, ["rev-list", "--count", "HEAD", "--not", commit, "--remotes"]).pipe(
+          Effect.map(Number),
+        ),
+      isMerged: Effect.fnUntraced(function* (dir, { commit, into }) {
+        const base = yield* query(dir, ["merge-base", into, commit]);
+        if (base === undefined || base === commit) {
+          return base === commit;
+        }
+        const compare = Effect.gen(function* () {
+          const treeOf = (revision: string) => run(dir, ["rev-parse", `${revision}^{tree}`]);
+          const tree = yield* treeOf(commit);
+          // Commits that cancel each other out would match any empty commit.
+          if (tree === (yield* treeOf(base))) {
+            return false;
+          }
+          const squashed = yield* run(
+            dir,
+            ["commit-tree", tree, "-p", base, "-m", "squash"],
+            SQUASH_ENV,
+          );
+          const output = yield* run(
+            dir,
+            ["rev-list", "--cherry-mark", "--no-merges", `${into}...${squashed}`],
+            SQUASH_ENV,
+          );
+          // An equals sign marks commits with the same changes, but that ignores whitespace.
+          const similar = output
+            .split("\n")
+            .filter((line) => line.startsWith("=") && line !== `=${squashed}`)
+            .map((line) => line.slice(1));
+          for (const candidate of similar) {
+            // It has exactly the same changes if merging them again adds nothing.
+            const merged = yield* query(
+              dir,
+              ["merge-tree", "--write-tree", candidate, squashed],
+              SQUASH_ENV,
+            );
+            if (merged === (yield* treeOf(candidate))) {
+              return true;
+            }
+          }
+          return false;
+        });
+        return yield* compare.pipe(
+          // In a partial clone the files to compare may be missing.
+          Effect.catchIf(
+            (error) => error.exitCode !== undefined,
+            () => Effect.succeed(false),
+          ),
+        );
+      }),
+      deleteBranch,
+      hasUnreachableCommits: (dir, commit, exceptBranches = []) =>
         run(dir, [
           "rev-list",
           "--max-count=1",
           commit,
           "--not",
-          // Only applies to the --branches after it.
-          ...(exceptBranch === undefined ? [] : [`--exclude=${exceptBranch}`]),
+          // Only apply to the --branches after them.
+          ...exceptBranches.map((branch) => `--exclude=${branch}`),
           "--branches",
           "--remotes",
           "--tags",

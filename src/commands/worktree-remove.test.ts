@@ -417,18 +417,27 @@ it.effect("needs --force to delete unpushed commits, and refuses before removing
   }),
 );
 
-it.effect("needs --force for a squash-merged branch once origin's is pruned", () =>
-  Effect.gen(function* () {
-    const { proj, dir } = setup();
-    commitFile({ dir, file: "new" });
-    git(dir, "push", "-q", "origin", "feat/x");
-    git(proj, "merge", "-q", "--squash", "feat/x");
-    git(proj, "commit", "-q", "-m", "squashed");
-    yield* remove(proj, "feat/x", { deleteBranch: true, dryRun: true });
-    git(proj, "push", "-q", "origin", "main", ":feat/x");
-    const error = yield* Effect.flip(remove(proj, "feat/x", { deleteBranch: true }));
-    expect(error.message).toContain("on no other branch or tag");
-  }),
+it.effect(
+  "deletes a squash-merged branch once origin's is pruned, unless it has later commits",
+  () =>
+    Effect.gen(function* () {
+      const { proj, dir } = setup();
+      commitFile({ dir, file: "new" });
+      git(dir, "push", "-q", "origin", "feat/x");
+      git(proj, "merge", "-q", "--squash", "feat/x");
+      git(proj, "commit", "-q", "-m", "squashed");
+      yield* remove(proj, "feat/x", { deleteBranch: true, dryRun: true });
+      git(proj, "push", "-q", "origin", "main", ":feat/x");
+      const merged = head(dir);
+      commitFile({ dir, file: "later" });
+      const error = yield* Effect.flip(remove(proj, "feat/x", { deleteBranch: true }));
+      expect(error.message).toContain("on no other branch or tag");
+      expect(existsSync(dir)).toBe(true);
+      git(dir, "reset", "-q", "--hard", merged);
+      yield* remove(proj, "feat/x", { deleteBranch: true });
+      expect(existsSync(dir)).toBe(false);
+      expect(hasBranch(proj, "feat/x")).toBe(false);
+    }),
 );
 
 it.effect("never deletes the default branch or one checked out elsewhere", () =>

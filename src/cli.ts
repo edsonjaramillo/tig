@@ -8,10 +8,12 @@ import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
 import {
+  suggestDeletableBranches,
   suggestLinkedWorktrees,
   suggestOwnRepos,
   suggestRefs,
   suggestRepos,
+  suggestSwitchTargets,
   suggestWorktreeTargets,
 } from "./complete";
 
@@ -299,6 +301,102 @@ const repoCommand = command(
   { description: message`Work with GitHub repos.`, showUsage: false },
 );
 
+const from = optional(
+  option(
+    "--from",
+    withSuggestions(string({ metavar: "REF" }), { mode: "async", suggest: suggestRefs }),
+    {
+      description: message`Where a new branch starts. Defaults to the default branch of origin.`,
+    },
+  ),
+);
+
+const noFetch = option("--no-fetch", {
+  description: message`Use what was last fetched from origin.`,
+});
+
+const branchCommand = command(
+  "branch",
+  or(
+    command(
+      "create",
+      object({
+        command: constant("branch create"),
+        from,
+        noSwitch: option("--no-switch", {
+          description: message`Only create it, staying on the current branch.`,
+        }),
+        noFetch,
+        dryRun,
+        name: argument(string({ metavar: "NAME" }), {
+          description: message`Name of the new branch.`,
+        }),
+      }),
+      {
+        brief: message`Create a branch and switch to it.`,
+        description: message`Create a branch from the latest default branch of origin and switch to it. Uncommitted changes carry over; if they conflict, nothing changes.`,
+        footer: message`Examples:${lineBreak()}
+twig branch create feat/search${lineBreak()}
+twig branch create feat/search-ui --from HEAD`,
+        showUsage: true,
+      },
+    ),
+    command(
+      "switch",
+      object({
+        command: constant("branch switch"),
+        noFetch,
+        dryRun,
+        target: argument(
+          withSuggestions(string({ metavar: "BRANCH|-" }), {
+            mode: "async",
+            suggest: suggestSwitchTargets,
+          }),
+          {
+            description: message`An existing branch, here or on origin. Use - for the previous one.`,
+          },
+        ),
+      }),
+      {
+        brief: message`Switch to an existing branch.`,
+        description: message`Switch to an existing branch. Fetches only if it isn't local, and then tracks the one on origin. Uncommitted changes carry over; if they conflict, nothing changes.`,
+        footer: message`Examples:${lineBreak()}
+twig branch switch feat/search${lineBreak()}
+twig branch switch -`,
+        showUsage: true,
+      },
+    ),
+    command(
+      "delete",
+      object({
+        command: constant("branch delete"),
+        dryRun,
+        force: option("-f", "--force", {
+          description: message`Delete them even if that loses commits.`,
+        }),
+        branches: multiple(
+          argument(
+            withSuggestions(string({ metavar: "BRANCH" }), {
+              mode: "async",
+              suggest: suggestDeletableBranches,
+            }),
+            { description: message`The local branches to delete.` },
+          ),
+          { min: 1 },
+        ),
+      }),
+      {
+        brief: message`Delete local branches.`,
+        description: message`Delete local branches, never those on origin. Refuses if commits would be lost, except those of a squash merge. If there is a problem with one branch, none are deleted.`,
+        footer: message`Examples:${lineBreak()}
+twig branch delete feat/search fix/1234-crash`,
+        showUsage: true,
+      },
+    ),
+  ),
+  { description: message`Create, switch and delete branches in place.`, showUsage: false },
+);
+
 const worktreeCommand = command(
   "worktree",
   or(
@@ -310,18 +408,8 @@ const worktreeCommand = command(
         detach: option("-d", "--detach", {
           description: message`Check out the commit at REF, without a branch. Goes before REF.`,
         }),
-        from: optional(
-          option(
-            "--from",
-            withSuggestions(string({ metavar: "REF" }), { mode: "async", suggest: suggestRefs }),
-            {
-              description: message`Where a new branch starts. Defaults to the default branch of origin.`,
-            },
-          ),
-        ),
-        noFetch: option("--no-fetch", {
-          description: message`Use what was last fetched from origin.`,
-        }),
+        from,
+        noFetch,
         dryRun,
         // In order, so that directories aren't suggested before there is a branch.
         target: seq(
@@ -394,7 +482,7 @@ export const cli = merge(
       }),
     ),
   }),
-  or(configCommand, keepCommand, repoCommand, worktreeCommand),
+  or(configCommand, keepCommand, repoCommand, branchCommand, worktreeCommand),
 );
 
 export type Invocation = InferValue<typeof cli>;

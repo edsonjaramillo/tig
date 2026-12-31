@@ -3,6 +3,15 @@ import { Console, Effect, FileSystem, Path } from "effect";
 import { envVar } from "../config/path";
 import { shellPath, tildePath } from "../output/path";
 import { Git } from "../services/git";
+import {
+  blocker,
+  checkCommits,
+  checkNotDefault,
+  forceable,
+  isUsing,
+  readGitFiles,
+} from "./branch-checks";
+import type { Problem } from "./branch-checks";
 import { AlreadyReported, CommandError } from "./failure";
 
 interface Options {
@@ -13,17 +22,8 @@ interface Options {
   readonly dryRun: boolean;
 }
 
-interface Problem {
-  readonly message: string;
-  /** Whether `--force` overrides it. */
-  readonly canForce: boolean;
-}
-
 /** How many files to name, except that `--dry-run` lists every ignored one. */
 const MAX_FILES = 5;
-
-const blocker = (message: string): Problem => ({ message, canForce: false });
-const forceable = (message: string): Problem => ({ message, canForce: true });
 
 const listFiles = (files: ReadonlyArray<string>, max: number): string => {
   const more = files.length - max;
@@ -108,19 +108,6 @@ const findTarget = Effect.fnUntraced(function* (
   return match;
 });
 
-/** Reads files that git keeps about the worktree at `dir`, leaving out missing ones. */
-const readGitFiles = Effect.fnUntraced(function* (dir: string, names: ReadonlyArray<string>) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const gitDir = yield* (yield* Git).gitDir(dir);
-  const contents = yield* Effect.forEach(
-    names,
-    (name) => fs.readFileString(path.join(gitDir, name)).pipe(Effect.orElseSucceed(() => "")),
-    { concurrency: 1 },
-  );
-  return contents.map((content) => content.trim()).filter((content) => content !== "");
-});
-
 /**
  * Commits on no branch or tag that only an unfinished rebase, merge or bisect in the worktree at
  * `dir` remembers: where it started, and the changes it stashed.
@@ -143,21 +130,6 @@ const findSavedCommits = Effect.fnUntraced(function* (main: string, dir: string)
     [...new Set(commits.filter((commit) => commit !== undefined))],
     (commit) => git.hasUnreachableCommits(main, commit),
   );
-});
-
-/** Whether the worktree at `dir` is rebasing or bisecting `branch`, which detaches HEAD. */
-const isBusyWith = Effect.fnUntraced(function* (dir: string, branch: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if (!(yield* fs.exists(path.join(dir, ".git")))) {
-    return false;
-  }
-  const names = yield* readGitFiles(dir, [
-    "rebase-merge/head-name",
-    "rebase-apply/head-name",
-    "BISECT_START",
-  ]);
-  return names.includes(branch) || names.includes(`refs/heads/${branch}`);
 });
 
 /** Problems with deleting the files of a worktree, which must exist. */
@@ -206,27 +178,22 @@ const checkFiles = Effect.fnUntraced(function* (target: Linked, { main, linked }
 
 /** Problems with deleting the branch of a worktree. */
 const checkBranch = Effect.fnUntraced(function* (target: Linked, { main, linked }: Worktrees) {
-  const git = yield* Git;
   const home = yield* envVar("HOME");
   const { branch, head } = target;
   if (branch === undefined) {
     return [blocker("it has no branch to delete, because HEAD is detached")];
   }
   const others = yield* Effect.filter([main, ...linked], (worktree) =>
-    worktree === target || worktree.branch !== undefined
-      ? Effect.succeed(worktree !== target && worktree.branch === branch)
-      : isBusyWith(worktree.path, branch),
+    worktree === target ? Effect.succeed(false) : isUsing(worktree, branch),
   );
   return [
-    ...((yield* git.originHead(main.path)) === branch
-      ? [blocker(`${branch} is the default branch of origin, which can't be deleted`)]
-      : []),
+    ...(yield* checkNotDefault(main.path, branch)),
     ...others.map(({ path }) =>
       blocker(`${branch} is also checked out at ${tildePath({ path, home })}`),
     ),
-    ...(head !== undefined && (yield* git.hasUnreachableCommits(main.path, head, branch))
-      ? [forceable(`${branch} has commits that are on no other branch or tag`)]
-      : []),
+    ...(head === undefined
+      ? []
+      : yield* checkCommits(main.path, { branch, commit: head, branches: [branch] })),
   ];
 });
 

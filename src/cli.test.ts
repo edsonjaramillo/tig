@@ -68,6 +68,27 @@ it.each([
   ],
   [["repo", "clone", "b", "c", "--ssh"], { command: "repo clone", target: ["b", "c"], ssh: true }],
   [
+    ["branch", "create", "x"],
+    {
+      command: "branch create",
+      name: "x",
+      from: undefined,
+      noSwitch: false,
+      noFetch: false,
+      dryRun: false,
+    },
+  ],
+  [
+    ["branch", "create", "x", "--from", "HEAD", "--no-switch", "--no-fetch", "-n"],
+    { name: "x", from: "HEAD", noSwitch: true, noFetch: true, dryRun: true },
+  ],
+  [["branch", "switch", "-"], { command: "branch switch", target: "-", noFetch: false }],
+  [["branch", "switch", "-n", "-", "--no-fetch"], { target: "-", noFetch: true, dryRun: true }],
+  [
+    ["branch", "delete", "a", "-nf", "b"],
+    { command: "branch delete", branches: ["a", "b"], force: true, dryRun: true },
+  ],
+  [
     ["worktree", "add", "x"],
     {
       command: "worktree add",
@@ -116,6 +137,11 @@ it.each([
   [["keep", "run", "twig", "--", "--"]],
   [["repo", "create", "a", "b"]],
   [["repo", "clone"]],
+  [["branch", "create"]],
+  [["branch", "create", "a", "b"]],
+  [["branch", "switch"]],
+  [["branch", "switch", "a", "b"]],
+  [["branch", "delete"]],
   [["worktree", "add"]],
   [["worktree", "add", "a", "b", "c"]],
   [["worktree", "remove"]],

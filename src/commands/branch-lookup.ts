@@ -1,0 +1,123 @@
+import { Console, Effect } from "effect";
+
+import { Git } from "../services/git";
+import { CommandError } from "./failure";
+
+/** Whether a revision names something that fetching from origin can move. */
+export const isOnOrigin = (ref: string): boolean =>
+  /^(?:(?:refs\/)?remotes\/)?origin(?:\/|$)/.test(ref);
+
+/** Fetches from origin; `lastKnown` is what `--no-fetch` would use instead. */
+export const fetchOrigin = Effect.fnUntraced(function* (dir: string, lastKnown: string) {
+  const git = yield* Git;
+  yield* Console.error("fetching origin");
+  yield* git.fetch(dir).pipe(
+    Effect.mapError((error) =>
+      CommandError.make({
+        message: `can't fetch from origin: ${error.message}; use --no-fetch to start from ${lastKnown}`,
+      }),
+    ),
+  );
+});
+
+/** Fetches from origin before creating a branch at `from`, or at the default branch. */
+export const fetchStart = Effect.fnUntraced(function* (dir: string, from: string | undefined) {
+  const head = yield* (yield* Git).originHead(dir);
+  const start = from ?? (head === undefined ? "" : `origin/${head}`);
+  yield* fetchOrigin(dir, isOnOrigin(start) ? `the last known ${start}` : "what was last fetched");
+});
+
+export const requireBranchName = Effect.fnUntraced(function* (dir: string, name: string) {
+  if (!(yield* (yield* Git).isBranchName(dir, name))) {
+    return yield* CommandError.make({ message: `"${name}" is not a valid branch name` });
+  }
+});
+
+/** Resolves a revision the user gave, suggesting the one on origin if only that exists. */
+export const requireCommit = Effect.fnUntraced(function* (dir: string, ref: string) {
+  const git = yield* Git;
+  const commit = yield* git.resolveCommit(dir, ref);
+  if (commit !== undefined) {
+    return commit;
+  }
+  const onOrigin = `origin/${ref}`;
+  const hint =
+    (yield* git.resolveCommit(dir, `refs/remotes/${onOrigin}`)) === undefined
+      ? ""
+      : `; did you mean ${onOrigin}?`;
+  return yield* CommandError.make({ message: `can't find a commit named ${ref}${hint}` });
+});
+
+/** Finds the default branch of origin, asking origin only if that was never recorded. */
+const defaultStart = Effect.fnUntraced(function* (dir: string, canFetch: boolean) {
+  const git = yield* Git;
+  let head = yield* git.originHead(dir);
+  if (head === undefined && canFetch) {
+    // Origin may not have one, which is reported below.
+    yield* git.refreshOriginHead(dir).pipe(Effect.ignore);
+    head = yield* git.originHead(dir);
+  }
+  if (head === undefined) {
+    return yield* CommandError.make({
+      message: "the default branch of origin is unknown; pass a starting point with --from",
+    });
+  }
+  const startPoint = `refs/remotes/origin/${head}`;
+  const commit = yield* git.resolveCommit(dir, startPoint);
+  if (commit === undefined) {
+    return yield* CommandError.make({
+      message: `origin/${head}, the last known default branch, doesn't exist; run \`git remote set-head origin --auto\`, or pass --from`,
+    });
+  }
+  return { startPoint, commit, shown: `origin/${head}` };
+});
+
+/** Where a new branch starts: at `from`, or at the default branch of origin. */
+export const resolveStart = Effect.fnUntraced(function* (
+  dir: string,
+  from: string | undefined,
+  canFetch: boolean,
+) {
+  if (from === undefined) {
+    return yield* defaultStart(dir, canFetch);
+  }
+  const commit = yield* requireCommit(dir, from);
+  return { startPoint: commit, commit, shown: from };
+});
+
+/** The commit of a branch, given the start of its full ref. */
+const findBranch = Effect.fnUntraced(function* (dir: string, prefix: string, branch: string) {
+  const git = yield* Git;
+  const ref = `${prefix}${branch}`;
+  // Not by resolving it, which also accepts revisions such as main~1.
+  const names = (yield* git.refs(dir)).map(({ name }) => name);
+  if (names.includes(ref)) {
+    return yield* git.resolveCommit(dir, ref);
+  }
+  // Refs are files, so on macOS one in a different case can be the same, unless it's packed.
+  const other = names.find((name) => name.toLowerCase() === ref.toLowerCase());
+  return other === undefined || !(yield* git.ignoresCase(dir))
+    ? undefined
+    : yield* CommandError.make({
+        message: `${branch} differs only in case from the existing branch ${other.slice(prefix.length)}`,
+      });
+});
+
+export const findLocalBranch = Effect.fnUntraced(function* (dir: string, branch: string) {
+  return yield* findBranch(dir, "refs/heads/", branch);
+});
+
+/** Looks among the branches last fetched, but fails if origin has one that this clone skips. */
+export const findOriginBranch = Effect.fnUntraced(function* (
+  dir: string,
+  branch: string,
+  canFetch: boolean,
+) {
+  const commit = yield* findBranch(dir, "refs/remotes/origin/", branch);
+  if (commit === undefined && canFetch && (yield* (yield* Git).isUnfetchedBranch(dir, branch))) {
+    return yield* CommandError.make({
+      message: `${branch} exists on origin, but this clone doesn't fetch it; run \`git remote set-branches --add origin ${branch}\` first`,
+    });
+  }
+  return commit;
+});
