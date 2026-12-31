@@ -86,7 +86,7 @@ const printResults = Effect.fnUntraced(function* (
       }
     }
     if (options.all || warnings.length > 0 || !QUIET.has(outcome)) {
-      const hint = retry === undefined ? [] : [`retry with \`keep hooks ${retry} ${name}\``];
+      const hint = retry === undefined ? [] : [`retry with \`twig keep hooks ${retry} ${name}\``];
       const target =
         outcome === "would clone" ? [`into ${tildePath({ path: repo.destination, home })}`] : [];
       rows.push([name, outcome, oneLine([...target, ...notes, ...warnings, ...hint].join("; "))]);

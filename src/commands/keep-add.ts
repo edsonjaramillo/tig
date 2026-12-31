@@ -122,6 +122,6 @@ export const keepAdd = Effect.fnUntraced(function* (options: {
   yield* Console.log(`added ${name} at ${shown} to ${tildePath({ path: file, home })}`);
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(destination))) {
-    yield* Console.log(`clone it with \`keep clone ${name}\``);
+    yield* Console.log(`clone it with \`twig keep clone ${name}\``);
   }
 });

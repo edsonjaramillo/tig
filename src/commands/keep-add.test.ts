@@ -66,7 +66,7 @@ it.effect("creates a private config, then adds to it", () =>
     expect(logged).toEqual([
       "added me/a at ~/a to ~/conf/twig.yaml",
       `added you/not-cloned at ${process.cwd()}/not-cloned to ~/conf/twig.yaml`,
-      "clone it with `keep clone you/not-cloned`",
+      "clone it with `twig keep clone you/not-cloned`",
     ]);
   }).pipe(Effect.provide(TestLayer)),
 );

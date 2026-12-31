@@ -15,7 +15,7 @@ export const selectKept = Effect.fnUntraced(function* (options: {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => true)))) {
     return yield* CommandError.make({
-      message: `${path}: file not found; create it with \`config init\``,
+      message: `${path}: file not found; create it with \`twig config init\``,
     });
   }
   const { keep } = yield* loadConfig(path);

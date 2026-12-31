@@ -7,6 +7,7 @@ import { choice, integer, string, withSuggestions } from "@optique/core/valuepar
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
+import { version } from "../package.json";
 import {
   suggestDeletableBranches,
   suggestLinkedWorktrees,
@@ -107,7 +108,7 @@ const commandWords: Parser<"sync", ReadonlyArray<string>, ReadonlyArray<string>>
     if (first === undefined) {
       return {
         success: false,
-        error: message`Missing the command to run: keep run [NAME...] -- COMMAND...`,
+        error: message`Missing the command to run: twig keep run [NAME...] -- COMMAND...`,
       };
     }
     // The shell that starts the command would take it as an option of its own.
@@ -498,6 +499,7 @@ export type Invocation = InferValue<typeof cli>;
 export const cliOptions = {
   // Matches the binary from `bun run build`.
   programName: "twig",
+  version,
   brief: message`Helpers for git and GitHub workflows.`,
   help: { command: true, option: { names: ["-h", "--help"] } },
   showDefault: true,

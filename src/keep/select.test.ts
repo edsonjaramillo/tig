@@ -38,7 +38,7 @@ it.each([
 it("reports every unknown and ambiguous name", () => {
   const result = selectRepos({ repos, names: ["nope", "dotfiles", "org/api", "twig"] });
   expect(Result.getOrThrow(Result.flip(result))).toEqual([
-    '"nope" matches no kept repo (see `keep list`)',
+    '"nope" matches no kept repo (see `twig keep list`)',
     '"dotfiles" is ambiguous: use one of me/dotfiles, you/dotfiles',
     '"org/api" is ambiguous: use one of github.com/org/api, gitlab.com/org/api',
   ]);

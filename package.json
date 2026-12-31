@@ -1,6 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "twig",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
