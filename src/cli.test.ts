@@ -119,7 +119,8 @@ it.each([
     ["worktree", "remove", "-nf", "--delete-branch", "."],
     { target: ".", force: true, deleteBranch: true, dryRun: true },
   ],
-  [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
+  [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 8 }],
+  [["keep", "run", "--", "ls"], { command: "keep run", jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
 });
