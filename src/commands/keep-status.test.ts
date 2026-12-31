@@ -8,6 +8,7 @@ import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
 import { cloneRemote, commitFile, createRemote, gitSandbox } from "../testing/git";
+import { recordStderr } from "../testing/stderr";
 import { keepStatus } from "./keep-status";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
@@ -60,6 +61,35 @@ it.effect.each([
       shown.map((name) => `me/${name}`),
     );
     expect(lines.at(-1)).toBe("names" in options ? "clean 1" : "clean 2 · dirty 1 · missing 1");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect.each([
+  ["fetching", true],
+  ["checking", false],
+] as const)("shows progress while %s, and erases it", ([step, fetch]) =>
+  Effect.gen(function* () {
+    const config = setup(false);
+    const { written } = recordStderr({ isTTY: true });
+    const options = { fetch, names: ["clean", "missing"], jobs: 1 };
+    yield* keepStatus(Object.assign({ config }, defaults, options));
+    const clear = "\r\u001B[2K";
+    expect(written).toEqual([
+      `${clear}0/2 me/clean: ${step}`,
+      `${clear}1/2 `,
+      `${clear}1/2 me/missing: ${step}`,
+      `${clear}2/2 `,
+      clear,
+    ]);
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("shows no progress without a terminal", () =>
+  Effect.gen(function* () {
+    const config = setup(false);
+    const { written } = recordStderr({ isTTY: false });
+    yield* keepStatus(Object.assign({ config }, defaults));
+    expect(written).toEqual([]);
   }).pipe(Effect.provide(TestLayer)),
 );
 

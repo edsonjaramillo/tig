@@ -3,6 +3,7 @@ import type { Duration } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { envVar } from "../config/path";
+import { makeProgressReader } from "./git-progress";
 
 class GitError extends Schema.TaggedError<GitError, { readonly brand: unique symbol }>()(
   "GitError",
@@ -92,6 +93,9 @@ const SQUASH_ENV = {
   GIT_NO_LAZY_FETCH: "1",
 };
 
+/** Shows the latest line of git's progress. */
+type OnProgress = (line: string) => Effect.Effect<void>;
+
 /** Runs the `git` binary without prompts. `dir` is always the checkout to work in. */
 export class Git extends Context.Service<
   Git,
@@ -126,6 +130,8 @@ export class Git extends Context.Service<
       readonly destination: string;
       /** `undefined` means the remote's HEAD branch. */
       readonly branch: string | undefined;
+      /** Called while git is busy. Without it, git doesn't report progress. */
+      readonly onProgress?: OnProgress | undefined;
     }): Effect.Effect<void, GitError>;
     /**
      * Moves the current branch to `origin/<branch>`, keeping local changes. Fails without touching
@@ -294,6 +300,21 @@ const explainConflict =
         });
   };
 
+/** Reports progress as it arrives, and returns the rest of the output. */
+const readProgress =
+  (onProgress: OnProgress) =>
+  <E>(output: Stream.Stream<string, E>) =>
+    Effect.suspend(() => {
+      const reader = makeProgressReader();
+      return output.pipe(
+        Stream.runForEach((chunk) => {
+          const line = reader.read(chunk);
+          return line === undefined ? Effect.void : onProgress(line);
+        }),
+        Effect.map(reader.messages),
+      );
+    });
+
 export const layer = Layer.effect(
   Git,
   Effect.gen(function* () {
@@ -303,6 +324,8 @@ export const layer = Layer.effect(
       dir: string,
       args: ReadonlyArray<string>,
       env: Readonly<Record<string, string | undefined>> = {},
+      /** Only for commands with `--progress`, which is then left out of errors. */
+      onProgress?: OnProgress,
     ) {
       const label = labelOf(args);
       const [stdout, stderr, exitCode] = yield* spawner
@@ -319,7 +342,10 @@ export const layer = Layer.effect(
             Effect.all(
               [
                 handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
-                handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
+                handle.stderr.pipe(
+                  Stream.decodeText(),
+                  onProgress === undefined ? Stream.mkString : readProgress(onProgress),
+                ),
                 handle.exitCode,
               ],
               { concurrency: "unbounded" },
@@ -386,9 +412,10 @@ export const layer = Layer.effect(
       dir: string,
       args: ReadonlyArray<string>,
       sshCommand: string | undefined,
+      onProgress?: OnProgress,
     ) {
       const env = sshCommand === undefined ? {} : { GIT_SSH_COMMAND: sshCommand };
-      return yield* run(dir, args, env).pipe(
+      return yield* run(dir, args, env, onProgress).pipe(
         Effect.timeoutOrElse({
           duration: timeout,
           orElse: () =>
@@ -570,7 +597,7 @@ export const layer = Layer.effect(
         return true;
       }),
       refreshOriginHead: (dir) => runNetwork(dir, ["remote", "set-head", "origin", "--auto"]),
-      clone: Effect.fnUntraced(function* ({ url, destination, branch }) {
+      clone: Effect.fnUntraced(function* ({ url, destination, branch, onProgress }) {
         // Don't look up core.sshCommand: it can depend on the destination, which only git clone
         // itself knows how to handle. Without a terminal, ssh can't prompt anyway.
         const sshCommand = yield* envVar("GIT_SSH_COMMAND");
@@ -580,7 +607,7 @@ export const layer = Layer.effect(
           "/",
           [
             "clone",
-            "--quiet",
+            onProgress === undefined ? "--quiet" : "--progress",
             // Overrides the user's clone.defaultRemoteName.
             "--origin=origin",
             ...(branch === undefined ? [] : [`--branch=${branch}`]),
@@ -589,6 +616,7 @@ export const layer = Layer.effect(
             destination,
           ],
           sshCommand === undefined ? undefined : `${sshCommand} -o BatchMode=yes`,
+          onProgress,
         );
       }),
       fastForward: (dir, branch) =>

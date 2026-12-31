@@ -8,6 +8,7 @@ import { Effect, Layer } from "effect";
 import { layer as GitLayer } from "../services/git";
 import { GitHubAccount } from "../services/github";
 import { createRemote, git, gitSandbox } from "../testing/git";
+import { recordStderr } from "../testing/stderr";
 import { repoClone } from "./repo-clone";
 
 const sandbox = gitSandbox();
@@ -78,5 +79,28 @@ it.effect.each([
     mkdirSync(join(root, "proj"));
     const error = yield* Effect.flip(clone(options));
     expect(error.message).toContain(message);
+  }),
+);
+
+it.effect("shows git's progress in a terminal, and erases it", () =>
+  Effect.gen(function* () {
+    const { clone } = setup();
+    const { written } = recordStderr({ isTTY: true });
+    yield* clone({});
+    expect(written.join("")).toContain("0/1 proj: Receiving objects: 100%");
+    expect(written.at(-1)).toBe("\r\u001B[2K");
+  }),
+);
+
+it.effect("fails with the same message in a terminal as without one", () =>
+  Effect.gen(function* () {
+    const { clone } = setup();
+    const piped = recordStderr({ isTTY: false });
+    const expected = yield* Effect.flip(clone({ repo: "alice/missing" }));
+    expect(piped.written).toEqual([]);
+    recordStderr({ isTTY: true });
+    const error = yield* Effect.flip(clone({ repo: "alice/missing" }));
+    expect(error.message).toMatch(/^git clone: fatal: /);
+    expect(error.message).toBe(expected.message);
   }),
 );
