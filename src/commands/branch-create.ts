@@ -1,7 +1,8 @@
 import { Console, Effect, Path } from "effect";
 
 import { Git } from "../services/git";
-import { checkOut, describeOrphans, requireNoOperation } from "./branch-checkout";
+import { checkOut, describeOrphans, readHead, requireNoOperation } from "./branch-checkout";
+import type { Head } from "./branch-checkout";
 import {
   fetchStart,
   findLocalBranch,
@@ -21,13 +22,13 @@ interface Options {
 }
 
 /** Warns about unpushed commits that a new branch at `commit` doesn't have. */
-const describeMissing = Effect.fnUntraced(function* (dir: string, commit: string) {
+const describeMissing = Effect.fnUntraced(function* (dir: string, head: Head, commit: string) {
   const git = yield* Git;
-  const count = (yield* git.hasCommits(dir)) ? yield* git.countUnpushed(dir, commit) : 0;
+  const count = head.commit === undefined ? 0 : yield* git.countUnpushed(dir, commit);
   if (count === 0) {
     return undefined;
   }
-  const current = (yield* git.currentBranch(dir)) ?? "HEAD";
+  const current = head.branch ?? "HEAD";
   const [commits, are, them] =
     count === 1 ? ["commit", "isn't", "it"] : ["commits", "aren't", "them"];
   return `${current} has ${count} unpushed ${commits} that ${are} in this branch; use --from HEAD to include ${them}`;
@@ -74,14 +75,20 @@ export const branchCreate = Effect.fnUntraced(function* (options: Options) {
   }
 
   const { startPoint, commit, shown } = yield* resolveStart(dir, from, canFetch);
-  const { hash, age } = yield* git.describeCommit(dir, commit);
+  const [{ hash, age }, head] = yield* Effect.all(
+    [git.describeCommit(dir, commit), readHead(dir)],
+    {
+      concurrency: "unbounded",
+    },
+  );
   const summary = `branch ${name} from ${shown} at ${hash}${noFetch || dryRun ? `, from ${age}` : ""}`;
   // Before switching, because these are about the current HEAD.
-  const orphans = noSwitch ? undefined : yield* describeOrphans(dir, commit);
-  const warning = orphans ?? (yield* describeMissing(dir, commit));
+  const orphans = noSwitch ? undefined : yield* describeOrphans(dir, head, commit);
+  const warning = orphans ?? (yield* describeMissing(dir, head, commit));
 
   if (!noSwitch) {
-    yield* checkOut(dir, { start: { kind: "new", branch: name, startPoint }, commit, dryRun });
+    const start = { kind: "new", branch: name, startPoint } as const;
+    yield* checkOut(dir, { head, start, commit, dryRun });
   } else if (!dryRun) {
     yield* git.createBranch(dir, { branch: name, startPoint });
   }

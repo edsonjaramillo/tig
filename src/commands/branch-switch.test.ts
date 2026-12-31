@@ -186,6 +186,21 @@ it.effect("says how to keep the commits of a detached HEAD, unless a branch has 
   }),
 );
 
+it.effect("says how to keep a commit made on a detached HEAD while fetching", () =>
+  Effect.gen(function* () {
+    const { proj, push } = cloneProject(sandbox.root);
+    push("x");
+    git(proj, "switch", "-q", "--detach");
+    const commit = `git -C '${proj}' commit -q --allow-empty -m late`;
+    git(proj, "config", "remote.origin.uploadpack", `${commit}; git-upload-pack`);
+    yield* switchTo(proj, "x");
+    const lost = git(proj, "rev-parse", "HEAD@{1}");
+    expect(git(proj, "log", "-1", "--format=%s", lost)).toBe("late");
+    const progress = yield* TestConsole.errorLines;
+    expect(progress.at(-1)).toContain(`git branch NAME ${lost}`);
+  }),
+);
+
 it.effect.each([
   ["rebase", "x"],
   ["merge", "x"],

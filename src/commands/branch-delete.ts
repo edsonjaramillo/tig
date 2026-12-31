@@ -5,8 +5,10 @@ import { shellPath, tildePath } from "../output/path";
 import { Git } from "../services/git";
 import { blocker, checkCommits, checkNotDefault, isUsing } from "./branch-checks";
 import type { Problem } from "./branch-checks";
-import { findLocalBranch } from "./branch-lookup";
+import { findAmong } from "./branch-lookup";
 import { CommandError } from "./failure";
+import { loadRepoState } from "./repo-state";
+import type { RepoState } from "./repo-state";
 
 interface Options {
   readonly branches: ReadonlyArray<string>;
@@ -15,30 +17,30 @@ interface Options {
 }
 
 /** A problem if a worktree uses the branch, saying how to change that. */
-const checkUnused = Effect.fnUntraced(function* (dir: string, branch: string) {
-  const git = yield* Git;
+const checkUnused = Effect.fnUntraced(function* (
+  branch: string,
+  { currentBranch, originHead, topLevel, worktrees }: RepoState,
+) {
   const home = yield* envVar("HOME");
-  if ((yield* git.currentBranch(dir)) === branch) {
-    const other = (yield* git.originHead(dir)) ?? "BRANCH";
+  if (currentBranch === branch) {
+    const other = originHead ?? "BRANCH";
     return [
       blocker(
         `${branch} is the current branch; switch to another one first: twig branch switch ${other}`,
       ),
     ];
   }
-  const current = yield* git.topLevel(dir).pipe(Effect.orElseSucceed(() => undefined));
-  const [first, ...linked] = yield* git.worktrees(dir);
-  const main = { path: yield* git.mainWorktree(dir), branch: first?.branch };
-  const users = yield* Effect.filter([main, ...linked], (worktree) => isUsing(worktree, branch));
+  const [main] = worktrees;
+  const users = yield* Effect.filter(worktrees, (worktree) => isUsing(worktree, branch));
   return users.map((worktree) => {
     const shown = tildePath({ path: worktree.path, home });
     if (worktree.branch !== branch) {
-      const place = worktree.path === current ? "here" : `at ${shown}`;
+      const place = worktree.path === topLevel ? "here" : `at ${shown}`;
       return blocker(`${branch} is in use by an unfinished rebase or bisect ${place}`);
     }
     const hint =
       worktree === main
-        ? `switch to another one there first: cd ${shellPath({ path: main.path, home })}`
+        ? `switch to another one there first: cd ${shellPath({ path: worktree.path, home })}`
         : `remove both with: twig worktree remove --delete-branch ${branch}`;
     return blocker(`${branch} is checked out at ${shown}; ${hint}`);
   });
@@ -49,10 +51,10 @@ const checkBranch = Effect.fnUntraced(function* (
   dir: string,
   branch: string,
   branches: ReadonlyArray<string>,
+  state: RepoState,
 ) {
-  const git = yield* Git;
-  const isOnOrigin = (yield* git.resolveCommit(dir, `refs/remotes/origin/${branch}`)) !== undefined;
-  const found = yield* findLocalBranch(dir, branch).pipe(
+  const isOnOrigin = state.origin.has(branch);
+  const found = yield* findAmong(dir, state.local, branch).pipe(
     Effect.map((commit) => ({ commit, message: `there is no local branch ${branch}` })),
     Effect.catchTag("CommandError", ({ message }) =>
       Effect.succeed({ commit: undefined, message }),
@@ -63,12 +65,12 @@ const checkBranch = Effect.fnUntraced(function* (
     const hint = isOnOrigin ? `, and origin/${branch} is never deleted` : "";
     return { branch, commit: "", isOnOrigin, problems: [blocker(`${found.message}${hint}`)] };
   }
-  const isDefault = yield* checkNotDefault(dir, branch);
+  const isDefault = checkNotDefault({ branch, originHead: state.originHead });
   const problems: ReadonlyArray<Problem> = [
     // Switching away from the default branch wouldn't help.
-    ...(isDefault.length > 0 ? isDefault : yield* checkUnused(dir, branch)),
+    ...(isDefault.length > 0 ? isDefault : yield* checkUnused(branch, state)),
     // The others go away too, so they don't keep any commits.
-    ...(yield* checkCommits(dir, { branch, commit, branches })),
+    ...(yield* checkCommits(dir, { branch, commit, branches }, state)),
   ];
   return { branch, commit, isOnOrigin, problems };
 });
@@ -80,9 +82,12 @@ export const branchDelete = Effect.fnUntraced(function* (options: Options) {
   const { force, dryRun } = options;
   const dir = path.resolve(".");
   const branches = [...new Set(options.branches)];
-  const checked = yield* Effect.forEach(branches, (branch) => checkBranch(dir, branch, branches), {
-    concurrency: 1,
-  });
+  const state = yield* loadRepoState(dir);
+  const checked = yield* Effect.forEach(
+    branches,
+    (branch) => checkBranch(dir, branch, branches, state),
+    { concurrency: 4 },
+  );
 
   const problems = checked
     .flatMap((branch) => branch.problems)

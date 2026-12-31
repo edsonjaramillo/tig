@@ -172,8 +172,14 @@ export class Git extends Context.Service<
     ): Effect.Effect<{ readonly hash: string; readonly age: string }, GitError>;
     /** Every worktree of the repo, the main one first. */
     worktrees(dir: string): Effect.Effect<ReadonlyArray<Worktree>, GitError>;
-    /** The root of the main worktree, or the git directory if the repo is bare. */
-    mainWorktree(dir: string): Effect.Effect<string, GitError>;
+    /**
+     * The root of the main worktree, or the git directory if the repo is bare. Takes what
+     * `worktrees` and `isLinkedWorktree` return for `dir`.
+     */
+    mainWorktree(
+      dir: string,
+      known: { readonly worktrees: ReadonlyArray<Worktree>; readonly isLinked: boolean },
+    ): Effect.Effect<string, GitError>;
     /** Whether `dir` is in a worktree made by `git worktree add`. */
     isLinkedWorktree(dir: string): Effect.Effect<boolean, GitError>;
     /**
@@ -704,13 +710,11 @@ export const layer = Layer.effect(
         return { hash, age };
       }),
       worktrees,
-      mainWorktree: Effect.fnUntraced(function* (dir) {
-        const [first] = yield* worktrees(dir);
+      mainWorktree: (dir, { worktrees: [first], isLinked }) => {
         const listed = first?.path ?? dir;
         // In a submodule git lists its git directory, inside that of the superproject, instead.
-        const inMain = (yield* isLinkedWorktree(dir)) ? listed : dir;
-        return yield* topLevel(inMain).pipe(Effect.orElseSucceed(() => listed));
-      }),
+        return topLevel(isLinked ? listed : dir).pipe(Effect.orElseSucceed(() => listed));
+      },
       isLinkedWorktree,
       branches: Effect.fnUntraced(function* (dir, prefix) {
         const output = yield* run(dir, [

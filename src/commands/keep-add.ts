@@ -17,7 +17,8 @@ const readCheckout = Effect.fnUntraced(function* (dir: string) {
   const git = yield* Git;
   const topLevel = yield* git.topLevel(dir);
   if (yield* git.isLinkedWorktree(dir)) {
-    const main = yield* git.mainWorktree(dir);
+    const worktrees = yield* git.worktrees(dir);
+    const main = yield* git.mainWorktree(dir, { worktrees, isLinked: true });
     return yield* CommandError.make({
       message: `${topLevel} is a linked worktree, which may not last; add the main one instead: ${main}`,
     });

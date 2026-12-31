@@ -164,7 +164,8 @@ export const worktreeAdd = Effect.fnUntraced(function* (options: Options) {
     }
   }
 
-  const main = yield* git.mainWorktree(dir);
+  const isLinked = yield* git.isLinkedWorktree(dir);
+  const main = yield* git.mainWorktree(dir, { worktrees, isLinked });
   const destination = path.resolve(
     options.directory ??
       path.join(path.dirname(main), `${path.basename(main)}.${directoryName(options)}`),
