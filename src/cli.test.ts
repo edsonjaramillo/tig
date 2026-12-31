@@ -87,8 +87,15 @@ it.each([
   [["branch", "switch", "-n", "-", "--no-fetch"], { target: "-", noFetch: true, dryRun: true }],
   [
     ["branch", "delete", "a", "-nf", "b"],
-    { command: "branch delete", branches: ["a", "b"], force: true, dryRun: true },
+    { command: "branch delete", merged: false, branches: ["a", "b"], force: true, dryRun: true },
   ],
+  [
+    ["branch", "delete", "-n", "--merged"],
+    { command: "branch delete", merged: true, dryRun: true },
+  ],
+  [["branch", "delete", "--merged"], { merged: true, dryRun: false }],
+  [["branch", "list"], { command: "branch list", json: false }],
+  [["branch", "list", "--json"], { command: "branch list", json: true }],
   [
     ["worktree", "add", "x"],
     {
@@ -144,6 +151,13 @@ it.each([
   [["branch", "switch"]],
   [["branch", "switch", "a", "b"]],
   [["branch", "delete"]],
+  [["branch", "delete", "-n"]],
+  [["branch", "delete", "--force"]],
+  [["branch", "delete", "--merged", "a"]],
+  [["branch", "delete", "a", "--merged"]],
+  [["branch", "delete", "--merged", "--force"]],
+  [["branch", "delete", "-f", "--merged"]],
+  [["branch", "list", "a"]],
   [["worktree", "add"]],
   [["worktree", "add", "a", "b", "c"]],
   [["worktree", "remove"]],

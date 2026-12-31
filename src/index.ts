@@ -5,7 +5,8 @@ import { Console, Effect, Layer } from "effect";
 import { cli, cliOptions } from "./cli";
 import type { Invocation } from "./cli";
 import { branchCreate } from "./commands/branch-create";
-import { branchDelete } from "./commands/branch-delete";
+import { branchDelete, branchDeleteMerged } from "./commands/branch-delete";
+import { branchList } from "./commands/branch-list";
 import { branchSwitch } from "./commands/branch-switch";
 import { configCheck } from "./commands/config-check";
 import { configInit } from "./commands/config-init";
@@ -55,7 +56,9 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
     case "branch switch":
       return yield* branchSwitch(invocation);
     case "branch delete":
-      return yield* branchDelete(invocation);
+      return yield* invocation.merged ? branchDeleteMerged(invocation) : branchDelete(invocation);
+    case "branch list":
+      return yield* branchList(invocation);
     case "worktree add": {
       const [target, directory] = invocation.target;
       return yield* worktreeAdd({ ...invocation, target, directory });

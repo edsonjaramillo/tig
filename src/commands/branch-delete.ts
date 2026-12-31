@@ -75,10 +75,38 @@ const checkBranch = Effect.fnUntraced(function* (
   return { branch, commit, isOnOrigin, problems };
 });
 
+/** Deletes branches that passed the checks, printing how to restore each one. */
+const deleteAll = Effect.fnUntraced(
+  function* (
+    dir: string,
+    branches: ReadonlyArray<{
+      readonly branch: string;
+      readonly commit: string;
+      readonly isOnOrigin: boolean;
+    }>,
+    dryRun: boolean,
+  ) {
+    const git = yield* Git;
+    for (const { branch, commit, isOnOrigin } of branches) {
+      const { hash } = yield* git.describeCommit(dir, commit);
+      const onOrigin = isOnOrigin ? `\norigin/${branch} is not deleted` : "";
+      if (dryRun) {
+        yield* Console.error(`would delete branch ${branch} at ${hash}${onOrigin}`);
+        continue;
+      }
+      yield* git.deleteBranch(dir, branch);
+      yield* Console.error(
+        `deleted branch ${branch} at ${hash}; restore it with: git branch ${branch} ${hash}${onOrigin}`,
+      );
+    }
+  },
+  // An interruption must not hide how to restore a branch.
+  Effect.uninterruptible,
+);
+
 /** Deletes local branches, or none if there is a problem with any of them. */
 export const branchDelete = Effect.fnUntraced(function* (options: Options) {
   const path = yield* Path.Path;
-  const git = yield* Git;
   const { force, dryRun } = options;
   const dir = path.resolve(".");
   const branches = [...new Set(options.branches)];
@@ -101,22 +129,60 @@ export const branchDelete = Effect.fnUntraced(function* (options: Options) {
     });
   }
 
-  const deleteAll = Effect.forEach(
-    checked,
-    Effect.fnUntraced(function* ({ branch, commit, isOnOrigin }) {
-      const { hash } = yield* git.describeCommit(dir, commit);
-      const onOrigin = isOnOrigin ? `\norigin/${branch} is not deleted` : "";
-      if (dryRun) {
-        yield* Console.error(`would delete branch ${branch} at ${hash}${onOrigin}`);
-        return;
-      }
-      yield* git.deleteBranch(dir, branch);
-      yield* Console.error(
-        `deleted branch ${branch} at ${hash}; restore it with: git branch ${branch} ${hash}${onOrigin}`,
-      );
-    }),
-    { concurrency: 1, discard: true },
+  yield* deleteAll(dir, checked, dryRun);
+});
+
+/**
+ * Deletes every local branch that is merged into the default branch of origin, as of the last
+ * fetch, except those in use.
+ */
+export const branchDeleteMerged = Effect.fnUntraced(function* ({
+  dryRun,
+}: {
+  readonly dryRun: boolean;
+}) {
+  const path = yield* Path.Path;
+  const git = yield* Git;
+  const dir = path.resolve(".");
+  const { originHead, origin, local, currentBranch, worktrees } = yield* loadRepoState(dir);
+  const tip = originHead === undefined ? undefined : origin.get(originHead);
+  if (tip === undefined) {
+    if ((yield* git.originUrls(dir)).length === 0) {
+      return yield* CommandError.make({
+        message: "there is no origin to be merged into; name the branches to delete instead",
+      });
+    }
+    const reason =
+      originHead === undefined
+        ? "the default branch of origin is unknown"
+        : `origin/${originHead}, the last known default branch, doesn't exist`;
+    return yield* CommandError.make({
+      message: `${reason}; run \`git fetch\` and \`git remote set-head origin --auto\` first`,
+    });
+  }
+
+  const candidates = [...local].filter(
+    ([branch, commit]) =>
+      branch !== originHead &&
+      branch !== currentBranch &&
+      // Probably new and still unused.
+      commit !== tip,
   );
-  // An interruption must not hide how to restore a branch.
-  yield* Effect.uninterruptible(deleteAll);
+  const merged = yield* Effect.filter(
+    candidates,
+    Effect.fnUntraced(function* ([branch, commit]) {
+      const users = yield* Effect.filter(worktrees, (worktree) => isUsing(worktree, branch));
+      return users.length === 0 && (yield* git.isMerged(dir, { commit, into: tip }));
+    }),
+    { concurrency: 8 },
+  );
+  if (merged.length === 0) {
+    yield* Console.error("no merged branches to delete, as of the last fetch");
+    return;
+  }
+  yield* deleteAll(
+    dir,
+    merged.map(([branch, commit]) => ({ branch, commit, isOnOrigin: origin.has(branch) })),
+    dryRun,
+  );
 });

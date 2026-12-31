@@ -52,6 +52,8 @@ interface Ref {
   readonly checkedOut: boolean;
   /** When it was committed or tagged, e.g. `3 days ago`. */
   readonly age: string;
+  /** The full name of the ref a local branch tracks, which may not exist, or `undefined`. */
+  readonly upstream: string | undefined;
 }
 
 /** Where git keeps local branches, and those of origin. */
@@ -130,6 +132,13 @@ export class Git extends Context.Service<
       branch: string,
       hasCommits?: boolean,
     ): Effect.Effect<Divergence | undefined, GitError>;
+    /** How many commits each of two revisions has that the other doesn't. */
+    compare(
+      dir: string,
+      options: { readonly commit: string; readonly to: string },
+    ): Effect.Effect<Divergence, GitError>;
+    /** Whether `commit` leads to commits that no remote-tracking branch contains. */
+    isUnpushed(dir: string, commit: string): Effect.Effect<boolean, GitError>;
     /** Local branches with commits that no remote-tracking branch contains. */
     unpushedBranches(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
     /** Whether HEAD has commits that no branch, local or remote-tracking, contains. */
@@ -538,6 +547,20 @@ export const layer = Layer.effect(
         Effect.uninterruptible,
       );
 
+    const compare = Effect.fnUntraced(function* (
+      dir: string,
+      { commit, to }: { readonly commit: string; readonly to: string },
+    ) {
+      const output = yield* run(dir, ["rev-list", "--left-right", "--count", `${commit}...${to}`]);
+      const [ahead, behind] = output.split(/\s+/).map(Number);
+      return { ahead: ahead ?? 0, behind: behind ?? 0 };
+    });
+
+    const isUnpushed = (dir: string, revision: string) =>
+      run(dir, ["rev-list", "--max-count=1", revision, "--not", "--remotes"]).pipe(
+        Effect.map((commit) => commit !== ""),
+      );
+
     const switchBranch = Effect.fnUntraced(function* (dir: string, start: BranchStart) {
       // By default git overwrites ignored files, such as .env.
       const change = (args: ReadonlyArray<string>) =>
@@ -622,21 +645,17 @@ export const layer = Layer.effect(
           const count = yield* run(dir, ["rev-list", "--count", ref]);
           return { ahead: 0, behind: Number(count) };
         }
-        const output = yield* run(dir, ["rev-list", "--left-right", "--count", `HEAD...${ref}`]);
-        const [ahead, behind] = output.split(/\s+/).map(Number);
-        return { ahead: ahead ?? 0, behind: behind ?? 0 };
+        return yield* compare(dir, { commit: "HEAD", to: ref });
       }),
+      compare,
+      isUnpushed,
       unpushedBranches: Effect.fnUntraced(function* (dir) {
-        const hasUnpushed = (revision: string) =>
-          run(dir, ["rev-list", "--max-count=1", revision, "--not", "--remotes"]).pipe(
-            Effect.map((commit) => commit !== ""),
-          );
         // Usually everything is pushed, so ask once before checking each branch.
-        if (!(yield* hasUnpushed("--branches"))) {
+        if (!(yield* isUnpushed(dir, "--branches"))) {
           return [];
         }
         const refs = yield* run(dir, ["for-each-ref", "--format=%(refname)", "refs/heads"]);
-        const found = yield* Effect.filter(refs.split("\n"), hasUnpushed);
+        const found = yield* Effect.filter(refs.split("\n"), (ref) => isUnpushed(dir, ref));
         return found.map((ref) => ref.slice("refs/heads/".length));
       }),
       hasUnbranchedCommits: (dir) =>
@@ -776,16 +795,23 @@ export const layer = Layer.effect(
         const output = yield* run(dir, [
           "for-each-ref",
           "--sort=-creatordate",
-          "--format=%(refname)%00%(symref)%00%(worktreepath)%00%(creatordate:relative)",
+          "--format=%(refname)%00%(symref)%00%(worktreepath)%00%(creatordate:relative)%00%(upstream)",
           "refs/heads",
           "refs/remotes/origin",
           "refs/tags",
         ]);
         return output.split("\n").flatMap((line) => {
-          const [name = "", symref, worktree, age = ""] = line.split("\0");
+          const [name = "", symref, worktree, age = "", upstream = ""] = line.split("\0");
           return name === "" || (name === "refs/remotes/origin/HEAD" && symref !== "")
             ? []
-            : [{ name, checkedOut: worktree !== "", age }];
+            : [
+                {
+                  name,
+                  checkedOut: worktree !== "",
+                  age,
+                  upstream: upstream === "" ? undefined : upstream,
+                },
+              ];
         });
       }),
       addWorktree: (dir, { destination, start }) =>

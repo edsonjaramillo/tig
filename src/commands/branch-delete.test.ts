@@ -8,7 +8,7 @@ import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
 import { cloneProject, commitFile, git, gitSandbox } from "../testing/git";
-import { branchDelete } from "./branch-delete";
+import { branchDelete, branchDeleteMerged } from "./branch-delete";
 
 const sandbox = gitSandbox();
 afterEach(() => vi.restoreAllMocks());
@@ -21,6 +21,12 @@ const remove = (
   Effect.suspend(() => {
     vi.spyOn(process, "cwd").mockReturnValue(cwd);
     return branchDelete({ branches, force: false, dryRun: false, ...options });
+  }).pipe(Effect.provide(GitLayer.pipe(Layer.provideMerge(BunServices.layer))));
+
+const removeMerged = (cwd: string, { dryRun = false } = {}) =>
+  Effect.suspend(() => {
+    vi.spyOn(process, "cwd").mockReturnValue(cwd);
+    return branchDeleteMerged({ dryRun });
   }).pipe(Effect.provide(GitLayer.pipe(Layer.provideMerge(BunServices.layer))));
 
 const branches = (dir: string): ReadonlyArray<string> =>
@@ -308,6 +314,105 @@ it.effect("works without an origin", () =>
     expect(error.message).toContain("b has commits");
     yield* remove(proj, ["a"]);
     expect(branches(proj)).toEqual(["b", "main"]);
+  }),
+);
+
+/** Merges a branch into main with a merge commit and pushes that. */
+const merge = (dir: string, branch: string): void => {
+  git(dir, "merge", "-q", "--no-ff", "--no-edit", branch);
+  git(dir, "push", "-q", "origin", "main");
+};
+
+it.effect("deletes merged branches, but none with unmerged commits or at the tip", () =>
+  Effect.gen(function* () {
+    const { proj } = cloneProject(sandbox.root);
+    git(proj, "branch", "older");
+    const merged = addBranch(proj, "merged");
+    git(proj, "push", "-q", "origin", "merged");
+    addBranch(proj, "squashed", { files: ["a", "b"] });
+    addBranch(proj, "unmerged");
+    addBranch(proj, "pushed");
+    git(proj, "push", "-q", "origin", "pushed");
+    merge(proj, "merged");
+    squash(proj, "squashed");
+    addBranch(proj, "continued", { from: "merged", files: ["later"] });
+    git(proj, "branch", "new");
+    const before = branches(proj);
+
+    yield* removeMerged(proj, { dryRun: true });
+    expect(branches(proj)).toEqual(before);
+    const planned = yield* TestConsole.errorLines;
+    expect(planned.map((line) => /^would delete branch (\S+)/.exec(String(line))?.[1])).toEqual([
+      "merged",
+      "older",
+      "squashed",
+    ]);
+
+    yield* removeMerged(proj);
+    expect(branches(proj)).toEqual(["continued", "main", "new", "pushed", "unmerged"]);
+    const hash = git(proj, "rev-parse", "--short", merged);
+    const progress = yield* TestConsole.errorLines;
+    expect(progress).toContain(
+      `deleted branch merged at ${hash}; restore it with: git branch merged ${hash}\norigin/merged is not deleted`,
+    );
+    const logged = yield* TestConsole.logLines;
+    expect(logged).toEqual([]);
+
+    yield* removeMerged(proj);
+    const all = yield* TestConsole.errorLines;
+    expect(all.at(-1)).toBe("no merged branches to delete, as of the last fetch");
+  }),
+);
+
+it.effect("doesn't count a branch that is only merged locally", () =>
+  Effect.gen(function* () {
+    const { proj } = cloneProject(sandbox.root);
+    addBranch(proj, "x");
+    git(proj, "merge", "-q", "--no-ff", "--no-edit", "x");
+    yield* removeMerged(proj);
+    expect(branches(proj)).toEqual(["main", "x"]);
+  }),
+);
+
+it.effect("skips merged branches that are in use", () =>
+  Effect.gen(function* () {
+    const { root } = sandbox;
+    const { proj } = cloneProject(root);
+    addBranch(proj, "rebasing", { files: ["a", "b"] });
+    for (const branch of ["bisecting", "current", "linked", "unused"]) {
+      git(proj, "branch", branch, "rebasing");
+    }
+    merge(proj, "rebasing");
+    // Local main is behind, so only its name protects it.
+    git(proj, "reset", "-q", "--hard", "HEAD~1");
+    git(proj, "worktree", "add", "-q", join(root, "linked"), "linked");
+    const [rebasing, bisecting] = [join(root, "rebasing"), join(root, "bisecting")];
+    git(proj, "worktree", "add", "-q", rebasing, "rebasing");
+    vi.stubEnv("GIT_SEQUENCE_EDITOR", "echo break >");
+    git(rebasing, "rebase", "-q", "-i", "HEAD~1");
+    git(proj, "worktree", "add", "-q", bisecting, "bisecting");
+    git(bisecting, "bisect", "start");
+    git(bisecting, "switch", "-q", "--detach");
+    git(proj, "switch", "-q", "current");
+    yield* removeMerged(proj);
+    expect(branches(proj)).toEqual(["bisecting", "current", "linked", "main", "rebasing"]);
+  }),
+);
+
+it.effect("doesn't guess what branches are merged into", () =>
+  Effect.gen(function* () {
+    const { proj } = cloneProject(sandbox.root);
+    git(proj, "branch", "a");
+    git(proj, "update-ref", "-d", "refs/remotes/origin/main");
+    const missing = yield* Effect.flip(removeMerged(proj));
+    expect(missing.message).toContain("origin/main, the last known default branch, doesn't exist");
+    git(proj, "remote", "set-head", "origin", "--delete");
+    const unknown = yield* Effect.flip(removeMerged(proj));
+    expect(unknown.message).toContain("the default branch of origin is unknown");
+    git(proj, "remote", "remove", "origin");
+    const alone = yield* Effect.flip(removeMerged(proj));
+    expect(alone.message).toContain("there is no origin");
+    expect(branches(proj)).toEqual(["a", "main"]);
   }),
 );
 
