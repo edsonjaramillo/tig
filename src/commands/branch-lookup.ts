@@ -1,6 +1,7 @@
 import { Console, Effect, Result } from "effect";
 
 import { Git } from "../services/git";
+import type { BranchPrefix } from "../services/git";
 import { CommandError } from "./failure";
 
 /** Whether a revision names something that fetching from origin can move. */
@@ -85,20 +86,20 @@ export const resolveStart = Effect.fnUntraced(function* (
 });
 
 /** The commit of a branch, given the start of its full ref. */
-const findBranch = Effect.fnUntraced(function* (dir: string, prefix: string, branch: string) {
+const findBranch = Effect.fnUntraced(function* (dir: string, prefix: BranchPrefix, branch: string) {
   const git = yield* Git;
-  const ref = `${prefix}${branch}`;
   // Not by resolving it, which also accepts revisions such as main~1.
-  const names = (yield* git.refs(dir)).map(({ name }) => name);
-  if (names.includes(ref)) {
-    return yield* git.resolveCommit(dir, ref);
+  const branches = yield* git.branches(dir, prefix);
+  const commit = branches.get(branch);
+  if (commit !== undefined) {
+    return commit;
   }
   // Refs are files, so on macOS one in a different case can be the same, unless it's packed.
-  const other = names.find((name) => name.toLowerCase() === ref.toLowerCase());
+  const other = [...branches.keys()].find((name) => name.toLowerCase() === branch.toLowerCase());
   return other === undefined || !(yield* git.ignoresCase(dir))
     ? undefined
     : yield* CommandError.make({
-        message: `${branch} differs only in case from the existing branch ${other.slice(prefix.length)}`,
+        message: `${branch} differs only in case from the existing branch ${other}`,
       });
 });
 

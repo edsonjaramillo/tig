@@ -47,6 +47,9 @@ interface Ref {
   readonly age: string;
 }
 
+/** Where git keeps local branches, and those of origin. */
+export type BranchPrefix = "refs/heads/" | "refs/remotes/origin/";
+
 /** A branch to check out, which may have to be created first. */
 export type BranchStart =
   | { readonly kind: "local"; readonly branch: string }
@@ -173,6 +176,14 @@ export class Git extends Context.Service<
     mainWorktree(dir: string): Effect.Effect<string, GitError>;
     /** Whether `dir` is in a worktree made by `git worktree add`. */
     isLinkedWorktree(dir: string): Effect.Effect<boolean, GitError>;
+    /**
+     * The commit of every branch that is local, or was last fetched from origin, by its name without
+     * `prefix`. Leaves out `origin/HEAD`.
+     */
+    branches(
+      dir: string,
+      prefix: BranchPrefix,
+    ): Effect.Effect<ReadonlyMap<string, string>, GitError>;
     /** Local branches, branches of origin and tags, newest first. Leaves out `origin/HEAD`. */
     refs(dir: string): Effect.Effect<ReadonlyArray<Ref>, GitError>;
     /** Adds a worktree at `destination`, an absolute path that must not exist. */
@@ -701,6 +712,21 @@ export const layer = Layer.effect(
         return yield* topLevel(inMain).pipe(Effect.orElseSucceed(() => listed));
       }),
       isLinkedWorktree,
+      branches: Effect.fnUntraced(function* (dir, prefix) {
+        const output = yield* run(dir, [
+          "for-each-ref",
+          "--format=%(refname) %(objectname) %(symref)",
+          prefix,
+        ]);
+        return new Map(
+          output.split("\n").flatMap((line) => {
+            const [name = "", commit = "", symref = ""] = line.split(" ");
+            return name === "" || (name === "refs/remotes/origin/HEAD" && symref !== "")
+              ? []
+              : [[name.slice(prefix.length), commit] as const];
+          }),
+        );
+      }),
       refs: Effect.fnUntraced(function* (dir) {
         const output = yield* run(dir, [
           "for-each-ref",
