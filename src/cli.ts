@@ -2,7 +2,7 @@ import { merge, object, or, seq } from "@optique/core/constructs";
 import { lineBreak, message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue, Parser } from "@optique/core/parser";
-import { argument, command, constant, option } from "@optique/core/primitives";
+import { argument, command, constant, negatableFlag, option } from "@optique/core/primitives";
 import { choice, integer, string, withSuggestions } from "@optique/core/valueparser";
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
@@ -254,9 +254,17 @@ const repoCommand = command(
       "create",
       object({
         command: constant("repo create"),
-        private: option("--private", {
-          description: message`Make the repo private instead of public.`,
-        }),
+        // Required, so that nothing becomes public by accident.
+        private: negatableFlag(
+          { positive: "--private", negative: "--public" },
+          {
+            description: message`Who can see the repo. One of them is required.`,
+            errors: {
+              missing: message`choose --public or --private`,
+              conflict: message`choose either --public or --private, not both`,
+            },
+          },
+        ),
         ssh: option("--ssh", { description: message`Use SSH instead of HTTPS for origin.` }),
         push: option("--push", { description: message`Push the current branch afterwards.` }),
         name: optional(
