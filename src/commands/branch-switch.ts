@@ -8,10 +8,9 @@ import type { BranchStart, Divergence } from "../services/git";
 import { checkOut, describeOrphans, requireNoOperation } from "./branch-checkout";
 import { isUsing } from "./branch-checks";
 import {
-  fetchOrigin,
+  fetchOriginBranch,
   findLocalBranch,
   findOriginBranch,
-  isDeletedOnOrigin,
   requireBranchName,
 } from "./branch-lookup";
 import { CommandError } from "./failure";
@@ -80,17 +79,10 @@ const findRemote = Effect.fnUntraced(function* (
   const git = yield* Git;
   const hasOrigin = (yield* git.originUrls(dir)).length > 0;
   const canFetch = hasOrigin && !noFetch && !dryRun;
-  if (canFetch) {
-    const isKnown = (yield* git.resolveCommit(dir, `refs/remotes/origin/${branch}`)) !== undefined;
-    yield* fetchOrigin(dir, isKnown ? `the last known origin/${branch}` : "what was last fetched");
-  }
-  const commit = yield* findOriginBranch(dir, branch, canFetch);
+  const commit = canFetch
+    ? yield* fetchOriginBranch(dir, branch)
+    : yield* findOriginBranch(dir, branch, false);
   if (commit !== undefined) {
-    if (yield* isDeletedOnOrigin(dir, branch, canFetch)) {
-      return yield* CommandError.make({
-        message: `${branch} was deleted on origin; use --no-fetch to start from the last known origin/${branch}`,
-      });
-    }
     return commit;
   }
   const closest = yield* findClosest(dir, branch);

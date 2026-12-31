@@ -118,6 +118,11 @@ export class Git extends Context.Service<
     /** Fetches from origin. Uses the network. */
     fetch(dir: string): Effect.Effect<void, GitError>;
     /**
+     * Fetches one branch from origin, and fails if it doesn't exist. Leaves `origin/<branch>` alone
+     * if the clone is limited to other branches. Uses the network.
+     */
+    fetchBranch(dir: string, branch: string): Effect.Effect<void, GitError>;
+    /**
      * Fetches from origin and, if git can do both at once, records its default branch. Returns
      * whether it could; if not, that takes `refreshOriginHead`. Uses the network.
      */
@@ -581,6 +586,8 @@ export const layer = Layer.effect(
           Effect.map((commit) => commit !== ""),
         ),
       fetch,
+      fetchBranch: (dir, branch) =>
+        runNetwork(dir, ["fetch", "--quiet", "origin", `refs/heads/${branch}`]),
       fetchWithHead: Effect.fnUntraced(function* (dir) {
         // Git doesn't say so if it can't record a default branch that the clone skips.
         if (!(yield* followsRemoteHead) || !(yield* fetchesAllBranches(dir))) {
