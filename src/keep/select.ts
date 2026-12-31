@@ -43,7 +43,7 @@ export const selectRepos = ({
   for (const name of names) {
     const [match, ...others] = matchName(repos, name);
     if (match === undefined) {
-      problems.push(`"${name}" matches no kept repo (see \`keep list\`)`);
+      problems.push(`"${name}" matches no kept repo (see \`twig keep list\`)`);
     } else if (others.length > 0) {
       const options = [match, ...others].map(displayName(repos));
       problems.push(`"${name}" is ambiguous: use one of ${options.join(", ")}`);

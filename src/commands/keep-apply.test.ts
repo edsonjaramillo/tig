@@ -95,7 +95,7 @@ it.effect("explains a failed hook, and exits 1", () =>
     expect(stdout).toBe(
       [
         "REPO        RESULT  NOTE",
-        'me/missing  failed  cloned, but hook "echo oops; false" exited with code 1; retry with `keep hooks post-clone me/missing`',
+        'me/missing  failed  cloned, but hook "echo oops; false" exited with code 1; retry with `twig keep hooks post-clone me/missing`',
         "failed 1 · up-to-date 1",
       ].join("\n"),
     );
@@ -116,7 +116,9 @@ it.live("reports what was done and what was cut short on interruption", () =>
     yield* Fiber.interrupt(fiber);
     const { stdout } = yield* printed;
     expect(stdout).toMatch(/me\/present +up-to-date/);
-    expect(stdout).toMatch(/me\/missing +interrupted +during: .*keep hooks post-clone me\/missing/);
+    expect(stdout).toMatch(
+      /me\/missing +interrupted +during: .*twig keep hooks post-clone me\/missing/,
+    );
     expect(stdout).toContain("interrupted 1 · up-to-date 1");
   }).pipe(Effect.provide(Layer.merge(TestLayer, TestConsole.layer))),
 );

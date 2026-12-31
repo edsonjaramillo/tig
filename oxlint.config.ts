@@ -12,8 +12,13 @@ export default defineConfig({
   env: cloudflare.env,
   ignorePatterns: [...cloudflare.ignorePatterns],
   rules: {
-    // Relative imports are extensionless; TypeScript alone misses `import type`.
-    "import/extensions": ["error", "never", { ignorePackages: true, checkTypeImports: true }],
+    // Relative imports are extensionless, except JSON, which wouldn't resolve; TypeScript alone
+    // misses `import type`.
+    "import/extensions": [
+      "error",
+      "never",
+      { ignorePackages: true, checkTypeImports: true, pattern: { json: "always" } },
+    ],
     // Many Effect v4 modules (http-api, crypto, jose, sql-pg, platform-bun) are
     // still marked unstable; using them is intentional.
     "effecttsgo/unstable-api-usage": "off",

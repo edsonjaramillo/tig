@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { captureRun } from "@optique/testing/run";
 
+import { version } from "../package.json";
 import { cli, cliOptions } from "./cli";
 
 const parse = (...args: ReadonlyArray<string>) => captureRun(cli, { ...cliOptions, args });
@@ -166,6 +167,12 @@ it.each([
 it("shows that repo create needs a visibility", async () => {
   const { stdout } = await parse("repo", "create", "--help");
   expect(stdout).toContain("repo create --private/--public [");
+});
+
+it("prints the version of the package", async () => {
+  const result = await parse("--version");
+  expect(result).toMatchObject({ kind: "exited", exitCode: 0 });
+  expect(result.stdout.trim()).toBe(version);
 });
 
 it("suggests a similar command", async () => {
