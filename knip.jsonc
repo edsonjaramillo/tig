@@ -8,6 +8,6 @@
     // Installed for the remake but not used yet. Delete each line on first use.
     "@optique/standard-schema",
   ],
-  // `bun compile` is a bun subcommand, not a binary.
-  "ignoreBinaries": ["compile"],
+  // `bun compile` is a bun subcommand, not a binary. `script` comes with the system.
+  "ignoreBinaries": ["compile", "script"],
 }

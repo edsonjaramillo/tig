@@ -20,7 +20,9 @@ import { keepRun } from "./commands/keep-run";
 import { keepStatus } from "./commands/keep-status";
 import { repoClone } from "./commands/repo-clone";
 import { repoCreate } from "./commands/repo-create";
+import { shellInit } from "./commands/shell-init";
 import { worktreeAdd } from "./commands/worktree-add";
+import { worktreeGoto } from "./commands/worktree-goto";
 import { worktreeList } from "./commands/worktree-list";
 import { worktreePath } from "./commands/worktree-path";
 import { worktreeRemove } from "./commands/worktree-remove";
@@ -70,6 +72,10 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
     }
     case "worktree list":
       return yield* worktreeList(invocation);
+    case "worktree goto":
+      return yield* worktreeGoto({ ...invocation, isTerminal: process.stdout.isTTY });
+    case "shell-init":
+      return yield* shellInit;
     case "worktree path":
       return yield* worktreePath(invocation);
     case "worktree remove":
