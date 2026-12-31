@@ -53,6 +53,7 @@ describe("repoStatus", () => {
         sync: { state: "up-to-date" },
         untracked: 0,
         unpushed: [],
+        fetchError: undefined,
         warnings: [],
         remarks: [],
       });
@@ -235,6 +236,30 @@ describe("repoStatus", () => {
     }),
   );
 
+  it.effect("reports the local state of a checkout that can't be fetched", () =>
+    Effect.gen(function* () {
+      const { dir } = setup();
+      const gone = `file://${join(sandbox.root, "me", "gone")}`;
+      git(dir, "remote", "set-url", "origin", gone);
+      const clean = yield* status(kept(gone), true);
+      expect(clean).toMatchObject({
+        worktree: "clean",
+        branch: "main",
+        sync: { state: "up-to-date" },
+        fetchError: expect.stringContaining("git fetch: fatal:"),
+      });
+      expect(needsAttention(clean)).toBe(true);
+      writeFileSync(join(dir, "README"), "changed");
+      yield* expectStatus(
+        kept(gone),
+        true,
+      )({
+        worktree: "dirty",
+        fetchError: expect.stringContaining("git fetch: fatal:"),
+      });
+    }),
+  );
+
   it.effect("accepts another protocol and insteadOf shorthand", () =>
     Effect.gen(function* () {
       const { dir } = setup();
@@ -274,16 +299,6 @@ describe("repoStatus fails for", () => {
       yield* expectFailure(repo)("checkout has no origin remote");
     }),
   );
-
-  it.effect("a remote that can't be fetched", () =>
-    Effect.gen(function* () {
-      const { dir } = setup();
-      const gone = `file://${join(sandbox.root, "me", "gone")}`;
-      git(dir, "remote", "set-url", "origin", gone);
-      const error = yield* Effect.flip(status(kept(gone), true));
-      expect(error.message).toContain("git fetch: fatal:");
-    }),
-  );
 });
 
 it.effect("runs ssh without prompts and stops it when the fetch times out", () =>
@@ -300,14 +315,11 @@ it.effect("runs ssh without prompts and stops it when the fetch times out", () =
     git(dir, "config", "ssh.variant", "ssh");
     git(dir, "remote", "set-url", "origin", "git@github.com:me/proj.git");
 
-    const fiber = yield* status(kept("git@github.com:me/proj.git"), true).pipe(
-      Effect.flip,
-      Effect.forkChild,
-    );
+    const fiber = yield* status(kept("git@github.com:me/proj.git"), true).pipe(Effect.forkChild);
     yield* Effect.promise(() => vi.waitUntil(() => existsSync(log), { timeout: 4000 }));
     yield* TestClock.adjust("2 minutes");
-    const error = yield* Fiber.join(fiber);
-    expect(error.message).toBe("git fetch: timed out after 2 minutes");
+    const result = yield* Fiber.join(fiber);
+    expect(result).toMatchObject({ fetchError: "git fetch: timed out after 2 minutes" });
 
     const [pid, ...args] = readFileSync(log, "utf8").trim().split(" ");
     expect(args.join(" ")).toContain("-o BatchMode=yes");

@@ -18,17 +18,22 @@ const NO_STATUS = {
   sync: undefined,
   untracked: 0,
   unpushed: [],
+  fetchError: undefined,
   warnings: [],
   remarks: [],
 };
+
+const isFetchFailed = (status: RepoStatus): boolean =>
+  status.worktree !== "missing" && status.fetchError !== undefined;
 
 /** The BRANCH, WORKTREE, SYNC and NOTE cells. */
 const describeStatus = (status: RepoStatus): ReadonlyArray<string> => {
   if (status.worktree === "missing") {
     return ["-", "missing", "-", ""];
   }
-  const { branch, worktree, sync, untracked, unpushed, warnings, remarks } = status;
+  const { branch, worktree, sync, untracked, unpushed, fetchError, warnings, remarks } = status;
   const notes = [
+    ...(fetchError === undefined ? [] : [`can't fetch: ${fetchError}`]),
     ...warnings,
     ...(sync.state === "diverged" ? [`${sync.ahead} ahead, ${sync.behind} behind`] : []),
     ...(untracked > 0 ? [`${untracked} untracked`] : []),
@@ -67,10 +72,12 @@ export const keepStatus = Effect.fnUntraced(function* (options: {
     { concurrency: options.jobs },
   );
 
+  // A failed fetch passes any filter, because the status may be outdated.
   const isShown = (status: RepoStatus): boolean =>
-    options.dirty || options.outOfSync
+    isFetchFailed(status) ||
+    (options.dirty || options.outOfSync
       ? (options.dirty && isDirty(status)) || (options.outOfSync && isOutOfSync(status))
-      : options.all || options.json || needsAttention(status);
+      : options.all || options.json || needsAttention(status));
 
   const home = yield* envVar("HOME");
   const counts = { clean: 0, dirty: 0, missing: 0, failed: 0 };
@@ -101,7 +108,10 @@ export const keepStatus = Effect.fnUntraced(function* (options: {
     }
     yield* Console.log(formatSummary(counts));
   }
-  if (counts.failed > 0) {
+  const hasFetchFailed = results.some(
+    ({ result }) => Result.isSuccess(result) && isFetchFailed(result.success),
+  );
+  if (counts.failed > 0 || hasFetchFailed) {
     return yield* AlreadyReported.make();
   }
 });

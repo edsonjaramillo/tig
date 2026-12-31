@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
@@ -74,6 +74,40 @@ it.effect("always shows failed repos, and exits 1", () =>
     expect(error._tag).toBe("AlreadyReported");
     expect(output).toContain("destination is not a git checkout");
     expect(output).toContain("clean 2 · dirty 1 · missing 1 · failed 1");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("shows the local status if fetching fails, and exits 1", () =>
+  Effect.gen(function* () {
+    const config = setup(false);
+    for (const name of ["clean", "dirty"]) {
+      rmSync(join(sandbox.root, "remotes", "me", `${name}.git`), { recursive: true });
+    }
+    // The clean one passes the filter too, because it may be outdated.
+    const options = { fetch: true, dirty: true };
+    const error = yield* Effect.flip(keepStatus(Object.assign({ config }, defaults, options)));
+    expect(error._tag).toBe("AlreadyReported");
+    const logged = yield* TestConsole.logLines;
+    const lines = logged.join("\n").split("\n");
+    expect(lines).toHaveLength(4);
+    expect(lines[1]).toMatch(/^me\/clean .* main +clean +up-to-date +can't fetch: git fetch: /);
+    expect(lines[2]).toMatch(/^me\/dirty .* main +dirty +up-to-date +can't fetch: git fetch: /);
+    expect(lines[3]).toBe("clean 2 · dirty 1 · missing 1");
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect("tells a failed fetch from an unreadable status in JSON", () =>
+  Effect.gen(function* () {
+    const config = setup(true);
+    rmSync(join(sandbox.root, "remotes", "me", "dirty.git"), { recursive: true });
+    const options = { fetch: true, json: true, names: ["clean", "dirty", "failed"] };
+    yield* Effect.flip(keepStatus(Object.assign({ config }, defaults, options)));
+    const logged = yield* TestConsole.logLines;
+    expect(JSON.parse(logged.join("\n"))).toMatchObject([
+      { name: "me/clean", error: null, fetchError: null },
+      { name: "me/dirty", worktree: "dirty", error: null, fetchError: expect.any(String) },
+      { name: "me/failed", error: "destination is not a git checkout", fetchError: null },
+    ]);
   }).pipe(Effect.provide(TestLayer)),
 );
 
