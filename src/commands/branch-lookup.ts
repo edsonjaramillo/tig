@@ -107,6 +107,15 @@ export const findLocalBranch = Effect.fnUntraced(function* (dir: string, branch:
   return yield* findBranch(dir, "refs/heads/", branch);
 });
 
+/** Whether origin no longer has a branch that was fetched before: fetching keeps those. */
+export const isDeletedOnOrigin = Effect.fnUntraced(function* (
+  dir: string,
+  branch: string,
+  canFetch: boolean,
+) {
+  return canFetch && !(yield* (yield* Git).originHasBranch(dir, branch));
+});
+
 /** Looks among the branches last fetched, but fails if origin has one that this clone skips. */
 export const findOriginBranch = Effect.fnUntraced(function* (
   dir: string,

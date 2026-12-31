@@ -9,6 +9,7 @@ import {
   fetchStart,
   findLocalBranch,
   findOriginBranch,
+  isDeletedOnOrigin,
   isOnOrigin,
   requireBranchName,
   requireCommit,
@@ -89,7 +90,14 @@ const planBranch = Effect.fnUntraced(function* (
   }
 
   const remote = yield* findOriginBranch(dir, branch, canFetch);
-  if (remote !== undefined) {
+  const isDeleted = remote !== undefined && (yield* isDeletedOnOrigin(dir, branch, canFetch));
+  if (isDeleted && from === undefined) {
+    return yield* CommandError.make({
+      message: `${branch} was deleted on origin; use --no-fetch to start from the last known origin/${branch}, or --from to create a new branch`,
+    });
+  }
+  // With --from, the name of a deleted branch is free again.
+  if (remote !== undefined && !isDeleted) {
     yield* rejectFrom("on origin");
     return {
       start: { kind: "origin", branch },

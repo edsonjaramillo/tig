@@ -126,6 +126,46 @@ it.effect("rejects --from for a branch that exists", () =>
   }),
 );
 
+/** Clones a remote whose branch `gone` was fetched, and then deleted on origin. */
+const setupGone = () => {
+  const { root, proj, bare, pushBranch } = setup();
+  const commit = pushBranch("gone");
+  git(proj, "fetch", "-q");
+  git(bare, "branch", "-D", "gone");
+  return { proj, commit, dir: join(root, "proj.gone") };
+};
+
+it.effect("doesn't bring back a branch that was deleted on origin", () =>
+  Effect.gen(function* () {
+    const { proj, dir } = setupGone();
+    const error = yield* Effect.flip(add(proj, "gone"));
+    expect(error.message).toBe(
+      "gone was deleted on origin; use --no-fetch to start from the last known origin/gone, or --from to create a new branch",
+    );
+    expect(branches(proj)).toBe("main");
+    expect(existsSync(dir)).toBe(false);
+  }),
+);
+
+it.effect("reuses the name of a branch that was deleted on origin with --from", () =>
+  Effect.gen(function* () {
+    const { proj, dir } = setupGone();
+    yield* add(proj, "gone", { from: "main" });
+    expect(git(dir, "branch", "--show-current")).toBe("gone");
+    expect(head(dir)).toBe(head(proj));
+    expect(upstream(proj, "gone")).toBe("");
+  }),
+);
+
+it.effect("uses the last known branch that was deleted on origin with --no-fetch", () =>
+  Effect.gen(function* () {
+    const { proj, commit, dir } = setupGone();
+    yield* add(proj, "gone", { noFetch: true });
+    expect(head(dir)).toBe(commit);
+    expect(upstream(proj, "gone")).toBe("refs/remotes/origin/gone");
+  }),
+);
+
 it.effect("says where a branch is already checked out", () =>
   Effect.gen(function* () {
     const { root, proj } = setup();
