@@ -134,7 +134,7 @@ it.effect("says where a branch is already checked out", () =>
     expect(error.message).toBe(`x is already checked out at ${root}/proj.x`);
     rmSync(join(root, "proj.x"), { recursive: true });
     const gone = yield* Effect.flip(add(proj, "x"));
-    expect(gone.message).toContain("git worktree prune");
+    expect(gone.message).toContain("twig worktree remove x");
   }),
 );
 
@@ -157,7 +157,7 @@ it.effect("notices broken symlinks and deleted worktrees before creating a branc
     yield* add(proj, "main", { detach: true });
     rmSync(join(root, "proj.main"), { recursive: true });
     const gone = yield* Effect.flip(add(proj, "b", { directory: "../proj.main" }));
-    expect(gone.message).toContain("git worktree prune");
+    expect(gone.message).toContain(`twig worktree remove ${root}/proj.main`);
     expect(branches(proj)).toBe("main");
   }),
 );

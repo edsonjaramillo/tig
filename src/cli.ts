@@ -7,7 +7,13 @@ import { choice, integer, string, withSuggestions } from "@optique/core/valuepar
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
-import { suggestOwnRepos, suggestRefs, suggestRepos, suggestWorktreeTargets } from "./complete";
+import {
+  suggestLinkedWorktrees,
+  suggestOwnRepos,
+  suggestRefs,
+  suggestRepos,
+  suggestWorktreeTargets,
+} from "./complete";
 
 const configCommand = command(
   "config",
@@ -295,54 +301,87 @@ const repoCommand = command(
 
 const worktreeCommand = command(
   "worktree",
-  command(
-    "add",
-    object({
-      command: constant("worktree add"),
-      // First, because completion only knows about it if it comes before REF.
-      detach: option("-d", "--detach", {
-        description: message`Check out the commit at REF, without a branch. Goes before REF.`,
+  or(
+    command(
+      "add",
+      object({
+        command: constant("worktree add"),
+        // First, because completion only knows about it if it comes before REF.
+        detach: option("-d", "--detach", {
+          description: message`Check out the commit at REF, without a branch. Goes before REF.`,
+        }),
+        from: optional(
+          option(
+            "--from",
+            withSuggestions(string({ metavar: "REF" }), { mode: "async", suggest: suggestRefs }),
+            {
+              description: message`Where a new branch starts. Defaults to the default branch of origin.`,
+            },
+          ),
+        ),
+        noFetch: option("--no-fetch", {
+          description: message`Use what was last fetched from origin.`,
+        }),
+        dryRun,
+        // In order, so that directories aren't suggested before there is a branch.
+        target: seq(
+          argument(
+            withSuggestions(string({ metavar: "BRANCH|REF" }), {
+              mode: "async",
+              suggest: suggestWorktreeTargets,
+            }),
+            {
+              description: message`The branch to check out, created if it doesn't exist. With --detach, any commit: a branch, tag or hash.`,
+            },
+          ),
+          optional(
+            argument(path({ metavar: "DIR", type: "directory" }), {
+              description: message`Where to put it. Defaults to <repo>.<branch> next to the main worktree.`,
+            }),
+          ),
+        ),
       }),
-      from: optional(
-        option(
-          "--from",
-          withSuggestions(string({ metavar: "REF" }), { mode: "async", suggest: suggestRefs }),
-          {
-            description: message`Where a new branch starts. Defaults to the default branch of origin.`,
-          },
-        ),
-      ),
-      noFetch: option("--no-fetch", {
-        description: message`Use what was last fetched from origin.`,
-      }),
-      dryRun,
-      // In order, so that directories aren't suggested before there is a branch.
-      target: seq(
-        argument(
-          withSuggestions(string({ metavar: "BRANCH|REF" }), {
-            mode: "async",
-            suggest: suggestWorktreeTargets,
-          }),
-          {
-            description: message`The branch to check out, created if it doesn't exist. With --detach, any commit: a branch, tag or hash.`,
-          },
-        ),
-        optional(
-          argument(path({ metavar: "DIR", type: "directory" }), {
-            description: message`Where to put it. Defaults to <repo>.<branch> next to the main worktree.`,
-          }),
-        ),
-      ),
-    }),
-    {
-      brief: message`Check out a branch in its own directory.`,
-      description: message`Check out a branch in its own directory, creating the branch if needed. Uncommitted changes and ignored files, such as .env, don't carry over. Prints only the path to stdout.`,
-      footer: message`Examples:${lineBreak()}
+      {
+        brief: message`Check out a branch in its own directory.`,
+        description: message`Check out a branch in its own directory, creating the branch if needed. Uncommitted changes and ignored files, such as .env, don't carry over. Prints only the path to stdout.`,
+        footer: message`Examples:${lineBreak()}
 twig worktree add feat/search${lineBreak()}
 twig worktree add fix/1234-crash --from dev${lineBreak()}
 twig worktree add --detach v1.2.0`,
-      showUsage: true,
-    },
+        showUsage: true,
+      },
+    ),
+    command(
+      "remove",
+      object({
+        command: constant("worktree remove"),
+        dryRun,
+        force: option("-f", "--force", {
+          description: message`Remove it even if that loses changes, untracked files or commits.`,
+        }),
+        deleteBranch: option("--delete-branch", {
+          description: message`Delete its local branch too. Never deletes anything on origin.`,
+        }),
+        target: argument(
+          withSuggestions(string({ metavar: "BRANCH|DIR" }), {
+            mode: "async",
+            suggest: suggestLinkedWorktrees,
+          }),
+          {
+            description: message`The branch checked out in the worktree, or its directory. Use . for the current one.`,
+          },
+        ),
+      }),
+      {
+        brief: message`Remove a worktree, and its branch if asked.`,
+        description: message`Remove a worktree, keeping its branch unless asked to delete that too. Refuses if changes, untracked files or commits would be lost. Ignored files are deleted. Prints only the path of the main worktree to stdout.`,
+        footer: message`Examples:${lineBreak()}
+twig worktree remove feat/search${lineBreak()}
+twig worktree remove --delete-branch fix/1234-crash${lineBreak()}
+cd "$(twig worktree remove .)"`,
+        showUsage: true,
+      },
+    ),
   ),
   { description: message`Work on several branches side by side.`, showUsage: false },
 );

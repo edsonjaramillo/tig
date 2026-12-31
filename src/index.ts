@@ -16,6 +16,7 @@ import { keepStatus } from "./commands/keep-status";
 import { repoClone } from "./commands/repo-clone";
 import { repoCreate } from "./commands/repo-create";
 import { worktreeAdd } from "./commands/worktree-add";
+import { worktreeRemove } from "./commands/worktree-remove";
 import { layer as GitLayer } from "./services/git";
 import { layer as GitHubLayer } from "./services/github";
 
@@ -50,6 +51,8 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       const [target, directory] = invocation.target;
       return yield* worktreeAdd({ ...invocation, target, directory });
     }
+    case "worktree remove":
+      return yield* worktreeRemove(invocation);
   }
 });
 

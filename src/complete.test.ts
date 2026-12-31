@@ -8,10 +8,12 @@ import { formatMessage } from "@optique/core/message";
 import { Effect, Layer } from "effect";
 
 import {
+  completeLinkedWorktrees,
   completeOwnRepos,
   completeRefs,
   completeRepos,
   completeWorktreeTargets,
+  suggestLinkedWorktrees,
   suggestRefs,
   suggestWorktreeTargets,
 } from "./complete";
@@ -151,9 +153,34 @@ it.effect("describes refs by place and age, newest first", () =>
   }).pipe(Effect.provide(GitTest)),
 );
 
+it.effect("completes linked worktrees by branch, or by path without one", () =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    const linked = join(sandbox.root, "linked");
+    const detached = join(sandbox.root, "detached");
+    git(dir, "worktree", "add", "-q", linked, "mine");
+    git(dir, "worktree", "add", "-q", "--detach", detached);
+    const complete = (prefix: string, ...flags: ReadonlyArray<string>) =>
+      completeLinkedWorktrees({ dir, prefix, words: ["worktree", "remove", ...flags] }).pipe(
+        Effect.map((found) =>
+          found.map(({ text, description }) => [text, formatMessage(description)]),
+        ),
+      );
+    const all = yield* complete("", "-n");
+    expect(all).toHaveLength(2);
+    expect(all).toContainEqual([detached, "detached"]);
+    expect(all).toContainEqual(["mine", linked]);
+    const matching = yield* complete("mi");
+    expect(matching).toEqual([["mine", linked]]);
+    const none = yield* complete("", "--config");
+    expect(none).toEqual([]);
+  }).pipe(Effect.provide(GitTest)),
+);
+
 it("suggests no branches or refs outside a repo", async () => {
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(sandbox.root);
   expect(await suggestRefs("")).toEqual([]);
   expect(await suggestWorktreeTargets("")).toEqual([]);
+  expect(await suggestLinkedWorktrees("")).toEqual([]);
   cwd.mockRestore();
 });

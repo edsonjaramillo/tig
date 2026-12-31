@@ -83,6 +83,20 @@ it.each([
     { target: ["x", "/nowhere/x"], from: "dev", noFetch: true, dryRun: true },
   ],
   [["worktree", "add", "-d", "v1"], { target: ["v1", undefined], detach: true }],
+  [
+    ["worktree", "remove", "x"],
+    {
+      command: "worktree remove",
+      target: "x",
+      force: false,
+      deleteBranch: false,
+      dryRun: false,
+    },
+  ],
+  [
+    ["worktree", "remove", "-nf", "--delete-branch", "."],
+    { target: ".", force: true, deleteBranch: true, dryRun: true },
+  ],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 4 }],
 ])("parses %j", async (args, value) => {
   expect(await parse(...args)).toMatchObject({ kind: "returned", value });
@@ -104,6 +118,8 @@ it.each([
   [["repo", "clone"]],
   [["worktree", "add"]],
   [["worktree", "add", "a", "b", "c"]],
+  [["worktree", "remove"]],
+  [["worktree", "remove", "a", "b"]],
   [["bogus"]],
   [[]],
 ])("exits 1 for %j", async (args) => {

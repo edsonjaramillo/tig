@@ -1,7 +1,7 @@
 import { Console, Effect, FileSystem, Path } from "effect";
 
 import { envVar } from "../config/path";
-import { tildePath } from "../output/path";
+import { shellPath, tildePath } from "../output/path";
 import { Git } from "../services/git";
 import type { WorktreeStart } from "../services/git";
 import { CommandError } from "./failure";
@@ -229,7 +229,9 @@ export const worktreeAdd = Effect.fnUntraced(function* (options: Options) {
     // Before looking at the destination, which is probably that same worktree.
     const other = worktrees.find(({ branch }) => branch === target);
     if (other !== undefined) {
-      const hint = other.prunable ? ", which is gone; run `git worktree prune` first" : "";
+      const hint = other.prunable
+        ? `, which is gone; run \`twig worktree remove ${target}\` first`
+        : "";
       return yield* CommandError.make({
         message: `${target} is already checked out at ${tildePath({ path: other.path, home })}${hint}`,
       });
@@ -254,7 +256,7 @@ export const worktreeAdd = Effect.fnUntraced(function* (options: Options) {
 
   if (worktrees.some((worktree) => worktree.path === destination)) {
     return yield* CommandError.make({
-      message: `${shown} is gone, but still registered as a worktree; run \`git worktree prune\` first`,
+      message: `${shown} is gone, but still registered as a worktree; run \`twig worktree remove ${shellPath({ path: destination, home })}\` first`,
     });
   }
 

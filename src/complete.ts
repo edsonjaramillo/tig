@@ -161,6 +161,30 @@ export const completeWorktreeTargets = Effect.fnUntraced(function* ({
   return yield* isDetached ? completeRefs(dir, prefix) : completeBranches(dir, prefix);
 });
 
+/** Completes the argument of `worktree remove`: branches, or paths of worktrees without one. */
+export const completeLinkedWorktrees = Effect.fnUntraced(function* ({
+  dir,
+  prefix,
+  words,
+}: {
+  readonly dir: string;
+  readonly prefix: string;
+  readonly words: ReadonlyArray<string>;
+}) {
+  if (words.at(-1) === "--config") {
+    return [];
+  }
+  const home = yield* envVar("HOME");
+  // The first one is the main worktree, which can't be removed.
+  const linked = (yield* (yield* Git).worktrees(dir)).slice(1);
+  return linked.flatMap(({ path, branch }) => {
+    const text = branch ?? path;
+    return text.startsWith(prefix)
+      ? [suggestion(text, branch === undefined ? "detached" : tildePath({ path, home }))]
+      : [];
+  });
+});
+
 const GitLive = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
 
 /** Suggests nothing on errors, such as outside a repo. */
@@ -176,6 +200,19 @@ export const suggestRefs = (prefix: string) =>
 export const suggestWorktreeTargets = (prefix: string) =>
   Effect.runPromise(
     completeWorktreeTargets({
+      dir: process.cwd(),
+      prefix,
+      words: process.argv.slice(2, -1),
+    }).pipe(
+      Effect.provide(GitLive),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestLinkedWorktrees = (prefix: string) =>
+  Effect.runPromise(
+    completeLinkedWorktrees({
       dir: process.cwd(),
       prefix,
       words: process.argv.slice(2, -1),

@@ -29,6 +29,10 @@ interface Worktree {
   readonly path: string;
   /** `undefined` when HEAD is detached. */
   readonly branch: string | undefined;
+  /** The hash of the commit checked out, or `undefined` if there are none yet or the repo is bare. */
+  readonly head: string | undefined;
+  /** Why it is locked, which may be empty, or `undefined` if it isn't. */
+  readonly locked: string | undefined;
   /** Whether its directory is gone, but git still remembers it. */
   readonly prunable: boolean;
 }
@@ -142,6 +146,34 @@ export class Git extends Context.Service<
       dir: string,
       options: { readonly destination: string; readonly start: WorktreeStart },
     ): Effect.Effect<void, GitError>;
+    /**
+     * Removes the linked worktree at `path`, or only its registration if the directory is gone.
+     * Ignored files are deleted too. `dir` must be in another worktree.
+     */
+    removeWorktree(
+      dir: string,
+      options: {
+        readonly path: string;
+        /** Whether to delete changes, untracked files and submodules as well. */
+        readonly force: boolean;
+      },
+    ): Effect.Effect<void, GitError>;
+    /** Deletes a local branch and its config, even if that loses commits. */
+    deleteBranch(dir: string, branch: string): Effect.Effect<void, GitError>;
+    /** Whether `commit` leads to commits on no tag and no branch, not counting `exceptBranch`. */
+    hasUnreachableCommits(
+      dir: string,
+      commit: string,
+      exceptBranch?: string,
+    ): Effect.Effect<boolean, GitError>;
+    /** Ignored files; a fully ignored directory is listed once, with a slash at the end. */
+    ignoredFiles(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
+    /** Whether the worktree with its root at `dir` contains submodules, initialized or not. */
+    hasSubmodules(dir: string): Effect.Effect<boolean, GitError>;
+    /** Files marked skip-worktree or assume-unchanged, whose changes `changes` can't see. */
+    unwatchedFiles(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
+    /** The git directory of the worktree itself, not the one it shares with others. */
+    gitDir(dir: string): Effect.Effect<string, GitError>;
   }
 >()("twig/services/git") {}
 
@@ -286,9 +318,13 @@ export const layer = Layer.effect(
           const lines = entry.split("\0");
           const valueOf = (key: string) =>
             lines.find((line) => line.startsWith(`${key} `))?.slice(key.length + 1);
+          const head = valueOf("HEAD");
           return {
             path: valueOf("worktree") ?? "",
             branch: valueOf("branch")?.slice("refs/heads/".length),
+            // All zeros before the first commit.
+            head: head === undefined || /^0+$/.test(head) ? undefined : head,
+            locked: lines.includes("locked") ? "" : valueOf("locked"),
             prunable: lines.some((line) => /^prunable( |$)/.test(line)),
           };
         });
@@ -484,6 +520,59 @@ export const layer = Layer.effect(
       }),
       addWorktree: (dir, { destination, start }) =>
         run(dir, ["worktree", "add", ...worktreeArgs(destination, start)]).pipe(Effect.asVoid),
+      removeWorktree: (dir, { path, force }) =>
+        run(dir, ["worktree", "remove", ...(force ? ["--force"] : []), "--", path]).pipe(
+          Effect.asVoid,
+          // Stopping git halfway would leave some of the files.
+          Effect.uninterruptible,
+        ),
+      deleteBranch: (dir, branch) =>
+        run(dir, ["branch", "--quiet", "-D", "--", branch]).pipe(
+          Effect.asVoid,
+          Effect.uninterruptible,
+        ),
+      hasUnreachableCommits: (dir, commit, exceptBranch) =>
+        run(dir, [
+          "rev-list",
+          "--max-count=1",
+          commit,
+          "--not",
+          // Only applies to the --branches after it.
+          ...(exceptBranch === undefined ? [] : [`--exclude=${exceptBranch}`]),
+          "--branches",
+          "--remotes",
+          "--tags",
+        ]).pipe(Effect.map((found) => found !== "")),
+      ignoredFiles: Effect.fnUntraced(function* (dir) {
+        const output = yield* run(dir, [
+          "status",
+          "--porcelain",
+          "-z",
+          // A rename would add an entry without a status.
+          "--no-renames",
+          "--untracked-files=normal",
+          "--ignored",
+        ]);
+        return output
+          .split("\0")
+          .filter((entry) => entry.startsWith("!! "))
+          .map((entry) => entry.slice(3));
+      }),
+      hasSubmodules: (dir) =>
+        run(dir, ["ls-files", "--stage", "-z"]).pipe(
+          Effect.map((output) => output.split("\0").some((entry) => entry.startsWith("160000 "))),
+        ),
+      unwatchedFiles: (dir) =>
+        run(dir, ["ls-files", "-v", "-z"]).pipe(
+          Effect.map((output) =>
+            output
+              .split("\0")
+              // S is skip-worktree; lowercase is assume-unchanged.
+              .filter((entry) => /^[Sa-z] /.test(entry))
+              .map((entry) => entry.slice(2)),
+          ),
+        ),
+      gitDir: (dir) => run(dir, ["rev-parse", "--absolute-git-dir"]),
     });
   }),
 );
