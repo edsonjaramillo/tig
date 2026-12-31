@@ -239,6 +239,55 @@ it.effect("never deletes a branch that is being rebased or bisected", () =>
   }),
 );
 
+it.effect("deletes none of several if other worktrees use some, listing those in order", () =>
+  Effect.gen(function* () {
+    const { root } = sandbox;
+    const { proj } = cloneProject(root);
+    for (const branch of ["a", "b", "c", "d", "e", "f"]) {
+      git(proj, "branch", branch);
+    }
+    const [checkedOut, bisecting] = [join(root, "one"), join(root, "two")];
+    git(proj, "worktree", "add", "-q", checkedOut, "e");
+    git(proj, "worktree", "add", "-q", bisecting, "b");
+    git(bisecting, "bisect", "start");
+    git(bisecting, "switch", "-q", "--detach");
+    const all = ["a", "b", "c", "d", "e", "f"];
+    const error = yield* Effect.flip(remove(proj, all, { force: true }));
+    expect(error.message).toBe(
+      [
+        "nothing deleted:",
+        `- b is in use by an unfinished rebase or bisect at ${bisecting}`,
+        `- e is checked out at ${checkedOut}; remove both with: twig worktree remove --delete-branch e`,
+      ].join("\n"),
+    );
+    expect(branches(proj)).toEqual([...all, "main"]);
+    yield* remove(proj, ["a", "c", "d", "f"]);
+    expect(branches(proj)).toEqual(["b", "e", "main"]);
+  }),
+);
+
+it.effect("works in a bare repo", () =>
+  Effect.gen(function* () {
+    const { bare } = cloneProject(sandbox.root);
+    git(bare, "branch", "a");
+    const error = yield* Effect.flip(remove(bare, ["a", "main"], { force: true }));
+    expect(error.message).toContain("main is the current branch");
+    yield* remove(bare, ["a"]);
+    expect(branches(bare)).toEqual(["main"]);
+  }),
+);
+
+it.effect("works before the first commit, and fails outside a repo", () =>
+  Effect.gen(function* () {
+    const empty = join(sandbox.root, "empty");
+    git(sandbox.root, "init", "-q", "-b", "main", empty);
+    const missing = yield* Effect.flip(remove(empty, ["main"]));
+    expect(missing.message).toBe("can't delete it: there is no local branch main");
+    const outside = yield* Effect.flip(remove(sandbox.root, ["main"]));
+    expect(outside.message).toContain("git rev-parse: fatal: not a git repository");
+  }),
+);
+
 it.effect("never deletes a branch under a name in another case", () =>
   Effect.gen(function* () {
     const { proj } = cloneProject(sandbox.root);

@@ -5,7 +5,7 @@ import { envVar } from "../config/path";
 import { shellPath, tildePath } from "../output/path";
 import { Git } from "../services/git";
 import type { BranchStart, Divergence } from "../services/git";
-import { checkOut, describeOrphans, requireNoOperation } from "./branch-checkout";
+import { checkOut, describeOrphans, readHead, requireNoOperation } from "./branch-checkout";
 import { isUsing } from "./branch-checks";
 import {
   fetchOriginBranch,
@@ -107,14 +107,16 @@ export const branchSwitch = Effect.fnUntraced(function* (options: Options) {
   const branch = options.target === "-" ? yield* findPrevious(dir) : options.target;
   yield* requireBranchName(dir, branch);
 
-  const local = yield* findLocalBranch(dir, branch);
-  const isCurrent = (yield* git.currentBranch(dir)) === branch;
+  const [local, head, worktrees] = yield* Effect.all(
+    [findLocalBranch(dir, branch), readHead(dir), git.worktrees(dir)],
+    { concurrency: "unbounded" },
+  );
+  const isCurrent = head.branch === branch;
   if (local !== undefined && isCurrent) {
     yield* Console.error(`already on ${branch}`);
     yield* reportDivergence(dir, branch);
     return;
   }
-  const worktrees = yield* git.worktrees(dir);
   const other = isCurrent ? undefined : worktrees.find((worktree) => worktree.branch === branch);
   if (other !== undefined) {
     const home = yield* envVar("HOME");
@@ -139,9 +141,10 @@ export const branchSwitch = Effect.fnUntraced(function* (options: Options) {
   const commit = local ?? (yield* findRemote(dir, branch, options));
   const start: BranchStart = { kind: local === undefined ? "origin" : "local", branch };
   const { hash, age } = yield* git.describeCommit(dir, commit);
-  // Before switching, because it's about the current HEAD.
-  const orphans = yield* describeOrphans(dir, commit);
-  yield* checkOut(dir, { start, commit, dryRun });
+  // Before switching, because it's about the current HEAD, which may have moved during a fetch.
+  const latest = local === undefined ? yield* readHead(dir) : head;
+  const orphans = yield* describeOrphans(dir, latest, commit);
+  yield* checkOut(dir, { head: latest, start, commit, dryRun });
 
   const summary =
     local === undefined

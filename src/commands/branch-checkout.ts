@@ -33,18 +33,37 @@ export const requireNoOperation = Effect.fnUntraced(function* (dir: string) {
   }
 });
 
-/** What to run to keep the commits of a detached HEAD that would be lost by leaving for `commit`. */
-export const describeOrphans = Effect.fnUntraced(function* (dir: string, commit: string) {
+export interface Head {
+  /** `undefined` when HEAD is detached. */
+  readonly branch: string | undefined;
+  /** `undefined` before the first commit. */
+  readonly commit: string | undefined;
+}
+
+/** Where HEAD is before switching. */
+export const readHead = Effect.fnUntraced(function* (dir: string) {
   const git = yield* Git;
-  const head = yield* git.resolveCommit(dir, "HEAD");
+  return yield* Effect.all(
+    { branch: git.currentBranch(dir), commit: git.resolveCommit(dir, "HEAD") },
+    { concurrency: "unbounded" },
+  );
+});
+
+/** What to run to keep the commits of a detached HEAD that would be lost by leaving for `commit`. */
+export const describeOrphans = Effect.fnUntraced(function* (
+  dir: string,
+  head: Head,
+  commit: string,
+) {
+  const git = yield* Git;
   const isLost =
-    head !== undefined &&
-    (yield* git.currentBranch(dir)) === undefined &&
-    (yield* git.hasUnreachableCommits(dir, head)) &&
+    head.commit !== undefined &&
+    head.branch === undefined &&
+    (yield* git.hasUnreachableCommits(dir, head.commit)) &&
     // A new branch may start there.
     (yield* git.countUnpushed(dir, commit)) > 0;
   return isLost
-    ? `the detached HEAD had commits on no branch or tag; keep them with: git branch NAME ${head}`
+    ? `the detached HEAD had commits on no branch or tag; keep them with: git branch NAME ${head.commit}`
     : undefined;
 });
 
@@ -52,24 +71,30 @@ export const describeOrphans = Effect.fnUntraced(function* (dir: string, commit:
 export const checkOut = Effect.fnUntraced(function* (
   dir: string,
   {
+    head,
     start,
     commit,
     dryRun,
-  }: { readonly start: BranchStart; readonly commit: string; readonly dryRun: boolean },
+  }: {
+    readonly head: Head;
+    readonly start: BranchStart;
+    readonly commit: string;
+    readonly dryRun: boolean;
+  },
 ) {
   const git = yield* Git;
   if (dryRun) {
-    if (yield* git.hasCommits(dir)) {
+    if (head.commit !== undefined) {
       yield* git.checkSwitch(dir, commit);
     }
     return;
   }
-  const before = yield* git.currentBranch(dir);
   yield* git.switchBranch(dir, start).pipe(
     Effect.catch(
       Effect.fnUntraced(function* (error) {
         // A failing post-checkout hook fails the command, but only after switching.
-        const isDone = before !== start.branch && (yield* git.currentBranch(dir)) === start.branch;
+        const isDone =
+          head.branch !== start.branch && (yield* git.currentBranch(dir)) === start.branch;
         if (!isDone) {
           return yield* error;
         }

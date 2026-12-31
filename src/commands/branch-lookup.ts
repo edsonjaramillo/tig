@@ -85,22 +85,29 @@ export const resolveStart = Effect.fnUntraced(function* (
   return { startPoint: commit, commit, shown: from };
 });
 
-/** The commit of a branch, given the start of its full ref. */
-const findBranch = Effect.fnUntraced(function* (dir: string, prefix: BranchPrefix, branch: string) {
-  const git = yield* Git;
+/** The commit of a branch among `branches`, which are all the local ones or all of origin's. */
+export const findAmong = Effect.fnUntraced(function* (
+  dir: string,
+  branches: ReadonlyMap<string, string>,
+  branch: string,
+) {
   // Not by resolving it, which also accepts revisions such as main~1.
-  const branches = yield* git.branches(dir, prefix);
   const commit = branches.get(branch);
   if (commit !== undefined) {
     return commit;
   }
   // Refs are files, so on macOS one in a different case can be the same, unless it's packed.
   const other = [...branches.keys()].find((name) => name.toLowerCase() === branch.toLowerCase());
-  return other === undefined || !(yield* git.ignoresCase(dir))
+  return other === undefined || !(yield* (yield* Git).ignoresCase(dir))
     ? undefined
     : yield* CommandError.make({
         message: `${branch} differs only in case from the existing branch ${other}`,
       });
+});
+
+const findBranch = Effect.fnUntraced(function* (dir: string, prefix: BranchPrefix, branch: string) {
+  const branches = yield* (yield* Git).branches(dir, prefix);
+  return yield* findAmong(dir, branches, branch);
 });
 
 export const findLocalBranch = Effect.fnUntraced(function* (dir: string, branch: string) {

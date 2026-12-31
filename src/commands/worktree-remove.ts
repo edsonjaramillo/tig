@@ -13,6 +13,8 @@ import {
 } from "./branch-checks";
 import type { Problem } from "./branch-checks";
 import { AlreadyReported, CommandError } from "./failure";
+import { loadOriginState } from "./repo-state";
+import type { OriginState } from "./repo-state";
 
 interface Options {
   /** A branch, or the root of a worktree; `.` is the current one, from anywhere inside it. */
@@ -53,8 +55,10 @@ const realPath = Effect.fnUntraced(function* (absolute: string) {
 /** Every worktree of the repo, with its real path, and the main one apart. */
 const listWorktrees = Effect.fnUntraced(function* (dir: string) {
   const git = yield* Git;
-  const [first, ...rest] = yield* git.worktrees(dir);
-  const main = yield* git.mainWorktree(dir);
+  const worktrees = yield* git.worktrees(dir);
+  const [first, ...rest] = worktrees;
+  const isLinked = yield* git.isLinkedWorktree(dir);
+  const main = yield* git.mainWorktree(dir, { worktrees, isLinked });
   const linked = yield* Effect.forEach(
     rest,
     (worktree) => realPath(worktree.path).pipe(Effect.map((real) => ({ ...worktree, real }))),
@@ -149,8 +153,12 @@ const checkFiles = Effect.fnUntraced(function* (target: Linked, { main, linked }
   );
   // Nothing is lost if only the registration of a nested one is left.
   const nested = yield* Effect.filter(inside, (worktree) => fs.exists(worktree.path));
+  // First and alone, so that the error is always the same if git can't read the index.
   const { dirty, untracked } = yield* git.changes(target.path);
-  const marked = yield* git.unwatchedFiles(target.path);
+  const [marked, hasSubmodules] = yield* Effect.all(
+    [git.unwatchedFiles(target.path), git.hasSubmodules(target.path)],
+    { concurrency: "unbounded" },
+  );
   // In a sparse checkout most of these don't exist.
   const unwatched = yield* Effect.filter(
     marked,
@@ -170,14 +178,18 @@ const checkFiles = Effect.fnUntraced(function* (target: Linked, { main, linked }
           ),
         ]
       : []),
-    ...((yield* git.hasSubmodules(target.path))
+    ...(hasSubmodules
       ? [forceable("it contains submodules, which may have unpushed commits")]
       : []),
   ];
 });
 
 /** Problems with deleting the branch of a worktree. */
-const checkBranch = Effect.fnUntraced(function* (target: Linked, { main, linked }: Worktrees) {
+const checkBranch = Effect.fnUntraced(function* (
+  target: Linked,
+  { main, linked }: Worktrees,
+  originState: OriginState,
+) {
   const home = yield* envVar("HOME");
   const { branch, head } = target;
   if (branch === undefined) {
@@ -187,13 +199,13 @@ const checkBranch = Effect.fnUntraced(function* (target: Linked, { main, linked 
     worktree === target ? Effect.succeed(false) : isUsing(worktree, branch),
   );
   return [
-    ...(yield* checkNotDefault(main.path, branch)),
+    ...checkNotDefault({ branch, originHead: originState.originHead }),
     ...others.map(({ path }) =>
       blocker(`${branch} is also checked out at ${tildePath({ path, home })}`),
     ),
     ...(head === undefined
       ? []
-      : yield* checkCommits(main.path, { branch, commit: head, branches: [branch] })),
+      : yield* checkCommits(main.path, { branch, commit: head, branches: [branch] }, originState)),
   ];
 });
 
@@ -251,6 +263,7 @@ export const worktreeRemove = Effect.fnUntraced(function* (options: Options) {
     branch === undefined && head !== undefined && (yield* git.hasUnreachableCommits(main, head));
   const isIntact = yield* fs.exists(path.join(target.path, ".git"));
   const saved = isIntact ? yield* findSavedCommits(main, target.path) : [];
+  const originState = options.deleteBranch ? yield* loadOriginState(main) : undefined;
   const reason = target.locked?.replaceAll(/\s+/g, " ") ?? "";
   const problems = [
     ...(target.locked === undefined
@@ -265,7 +278,7 @@ export const worktreeRemove = Effect.fnUntraced(function* (options: Options) {
     ...(saved.length > 0
       ? [forceable("an unfinished rebase, merge or bisect has commits on no branch or tag")]
       : []),
-    ...(options.deleteBranch ? yield* checkBranch(target, worktrees) : []),
+    ...(originState === undefined ? [] : yield* checkBranch(target, worktrees, originState)),
   ];
   yield* rejectProblems(shown, problems, force);
 
@@ -283,8 +296,7 @@ export const worktreeRemove = Effect.fnUntraced(function* (options: Options) {
   // A branch without commits doesn't exist yet, so it goes away with the worktree.
   const doomed = options.deleteBranch && head !== undefined ? branch : undefined;
   const onOrigin =
-    doomed !== undefined &&
-    (yield* git.resolveCommit(main, `refs/remotes/origin/${doomed}`)) !== undefined
+    doomed !== undefined && originState?.origin.has(doomed) === true
       ? `\norigin/${doomed} is not deleted`
       : "";
 
