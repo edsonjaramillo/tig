@@ -7,7 +7,13 @@ import { Git } from "../services/git";
 import type { BranchStart, Divergence } from "../services/git";
 import { checkOut, describeOrphans, requireNoOperation } from "./branch-checkout";
 import { isUsing } from "./branch-checks";
-import { fetchOrigin, findLocalBranch, findOriginBranch, requireBranchName } from "./branch-lookup";
+import {
+  fetchOrigin,
+  findLocalBranch,
+  findOriginBranch,
+  isDeletedOnOrigin,
+  requireBranchName,
+} from "./branch-lookup";
 import { CommandError } from "./failure";
 
 interface Options {
@@ -80,8 +86,7 @@ const findRemote = Effect.fnUntraced(function* (
   }
   const commit = yield* findOriginBranch(dir, branch, canFetch);
   if (commit !== undefined) {
-    // Fetching keeps branches that were deleted on origin.
-    if (canFetch && !(yield* git.originHasBranch(dir, branch))) {
+    if (yield* isDeletedOnOrigin(dir, branch, canFetch)) {
       return yield* CommandError.make({
         message: `${branch} was deleted on origin; use --no-fetch to start from the last known origin/${branch}`,
       });
