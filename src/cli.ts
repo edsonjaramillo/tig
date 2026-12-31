@@ -65,12 +65,12 @@ const json = option("--json", {
   description: message`Print JSON for scripts, with every selected repo.`,
 });
 
-const jobs = withDefault(
-  option("--jobs", integer({ metavar: "N", min: 1 }), {
-    description: message`How many repos to work on in parallel.`,
-  }),
-  4,
-);
+const jobsOption = option("--jobs", integer({ metavar: "N", min: 1 }), {
+  description: message`How many repos to work on in parallel.`,
+});
+const jobs = withDefault(jobsOption, 4);
+/** Higher, because it mostly waits for git and the network, and never runs hooks or commands. */
+const statusJobs = withDefault(jobsOption, 8);
 
 const dryRun = option("-n", "--dry-run", {
   description: message`Show what would happen, without changing anything or using the network.`,
@@ -180,7 +180,7 @@ const keepCommand = command(
           description: message`Show clean, up-to-date checkouts too.`,
         }),
         json,
-        jobs,
+        jobs: statusJobs,
         names,
       }),
       {
