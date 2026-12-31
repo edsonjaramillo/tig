@@ -6,6 +6,7 @@ import {
   fetchStart,
   findLocalBranch,
   findOriginBranch,
+  isDeletedOnOrigin,
   requireBranchName,
   resolveStart,
 } from "./branch-lookup";
@@ -64,10 +65,10 @@ export const branchCreate = Effect.fnUntraced(function* (options: Options) {
   if (canFetch) {
     yield* fetchStart(dir, from);
   }
-  // Fetching keeps branches that were deleted on origin, whose names are free again.
+  // The name of a branch that was deleted on origin is free again.
   if (
     (yield* findOriginBranch(dir, name, canFetch)) !== undefined &&
-    (!canFetch || (yield* git.originHasBranch(dir, name)))
+    !(yield* isDeletedOnOrigin(dir, name, canFetch))
   ) {
     return yield* rejectExisting("on origin");
   }
