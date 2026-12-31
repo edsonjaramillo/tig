@@ -113,6 +113,11 @@ export class Git extends Context.Service<
     hasUnbranchedCommits(dir: string): Effect.Effect<boolean, GitError>;
     /** Fetches from origin. Uses the network. */
     fetch(dir: string): Effect.Effect<void, GitError>;
+    /**
+     * Fetches from origin and, if git can do both at once, records its default branch. Returns
+     * whether it could; if not, that takes `refreshOriginHead`. Uses the network.
+     */
+    fetchWithHead(dir: string): Effect.Effect<boolean, GitError>;
     /** Asks origin for its default branch and records it. Uses the network. */
     refreshOriginHead(dir: string): Effect.Effect<void, GitError>;
     /** Clones into `destination`, which must not exist. Uses the network. */
@@ -222,6 +227,17 @@ export class Git extends Context.Service<
   }
 >()("twig/services/git") {}
 
+/** Whether git knows `remote.<name>.followRemoteHEAD`, given what `git --version` prints. */
+export const canFollowRemoteHead = (version: string): boolean => {
+  const [, major, minor] = /^git version (\d+)\.(\d+)/.exec(version) ?? [];
+  // Added in 2.48. Older versions ignore it without an error.
+  return Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 48);
+};
+
+/** The git command that `args` run, for messages. */
+const labelOf = (args: ReadonlyArray<string>): string =>
+  `git ${(args[0] === "-c" ? args[2] : args[0]) ?? ""}`;
+
 const worktreeArgs = (destination: string, start: WorktreeStart): ReadonlyArray<string> => {
   switch (start.kind) {
     case "local":
@@ -288,7 +304,7 @@ export const layer = Layer.effect(
       args: ReadonlyArray<string>,
       env: Readonly<Record<string, string | undefined>> = {},
     ) {
-      const label = `git ${args[0] ?? ""}`;
+      const label = labelOf(args);
       const [stdout, stderr, exitCode] = yield* spawner
         .spawn(
           ChildProcess.make("git", ["-C", dir, ...args], {
@@ -377,7 +393,7 @@ export const layer = Layer.effect(
           duration: timeout,
           orElse: () =>
             GitError.make({
-              message: `git ${args[0] ?? ""}: timed out after ${timeout}`,
+              message: `${labelOf(args)}: timed out after ${timeout}`,
               exitCode: undefined,
             }),
         }),
@@ -388,6 +404,22 @@ export const layer = Layer.effect(
       const sshCommand = yield* batchSshCommand(dir);
       yield* runWithin(NETWORK_TIMEOUT, dir, args, sshCommand);
     });
+
+    // Cached, because it's the same for every repo.
+    const followsRemoteHead = yield* Effect.cached(
+      run("/", ["--version"]).pipe(
+        Effect.map(canFollowRemoteHead),
+        Effect.orElseSucceed(() => false),
+      ),
+    );
+
+    /** Whether fetching gets every branch, unlike in a single-branch clone. */
+    const fetchesAllBranches = (dir: string) =>
+      query(dir, ["config", "--get-all", "remote.origin.fetch"]).pipe(
+        Effect.map((refspecs) => refspecs?.includes("refs/heads/*:refs/remotes/origin/*") === true),
+      );
+
+    const fetch = (dir: string) => runNetwork(dir, ["fetch", "--quiet", "origin"]);
 
     const topLevel = (dir: string) => run(dir, ["rev-parse", "--show-toplevel"]);
 
@@ -521,7 +553,22 @@ export const layer = Layer.effect(
         run(dir, ["rev-list", "--max-count=1", "HEAD", "--not", "--branches", "--remotes"]).pipe(
           Effect.map((commit) => commit !== ""),
         ),
-      fetch: (dir) => runNetwork(dir, ["fetch", "--quiet", "origin"]),
+      fetch,
+      fetchWithHead: Effect.fnUntraced(function* (dir) {
+        // Git doesn't say so if it can't record a default branch that the clone skips.
+        if (!(yield* followsRemoteHead) || !(yield* fetchesAllBranches(dir))) {
+          yield* fetch(dir);
+          return false;
+        }
+        yield* runNetwork(dir, [
+          "-c",
+          "remote.origin.followRemoteHEAD=always",
+          "fetch",
+          "--quiet",
+          "origin",
+        ]);
+        return true;
+      }),
       refreshOriginHead: (dir) => runNetwork(dir, ["remote", "set-head", "origin", "--auto"]),
       clone: Effect.fnUntraced(function* ({ url, destination, branch }) {
         // Don't look up core.sshCommand: it can depend on the destination, which only git clone
@@ -580,11 +627,7 @@ export const layer = Layer.effect(
           ),
         ),
       isUnfetchedBranch: Effect.fnUntraced(function* (dir, branch) {
-        const refspecs = yield* query(dir, ["config", "--get-all", "remote.origin.fetch"]);
-        if (refspecs?.includes("refs/heads/*:refs/remotes/origin/*") === true) {
-          return false;
-        }
-        return yield* originHasBranch(dir, branch);
+        return !(yield* fetchesAllBranches(dir)) && (yield* originHasBranch(dir, branch));
       }),
       originHasBranch,
       ignoresCase: (dir) =>
