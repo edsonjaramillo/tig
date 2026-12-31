@@ -21,6 +21,13 @@ interface Changes {
   readonly untracked: number;
 }
 
+interface Status extends Changes {
+  /** `undefined` when HEAD is detached. */
+  readonly branch: string | undefined;
+  /** Whether HEAD has any commits. */
+  readonly hasCommits: boolean;
+}
+
 export interface Divergence {
   readonly ahead: number;
   readonly behind: number;
@@ -112,8 +119,17 @@ export class Git extends Context.Service<
     /** The default branch of origin, as last recorded locally. */
     originHead(dir: string): Effect.Effect<string | undefined, GitError>;
     changes(dir: string): Effect.Effect<Changes, GitError>;
-    /** Compares HEAD with `origin/<branch>`; `undefined` if that isn't known locally. */
-    divergence(dir: string, branch: string): Effect.Effect<Divergence | undefined, GitError>;
+    /** Like `changes`, together with what HEAD is. */
+    status(dir: string): Effect.Effect<Status, GitError>;
+    /**
+     * Compares HEAD with `origin/<branch>`; `undefined` if that isn't known locally. Looks up
+     * whether HEAD has commits unless `hasCommits` says so.
+     */
+    divergence(
+      dir: string,
+      branch: string,
+      hasCommits?: boolean,
+    ): Effect.Effect<Divergence | undefined, GitError>;
     /** Local branches with commits that no remote-tracking branch contains. */
     unpushedBranches(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
     /** Whether HEAD has commits that no branch, local or remote-tracking, contains. */
@@ -570,13 +586,38 @@ export const layer = Layer.effect(
         const untracked = lines.filter((line) => line.startsWith("?? ")).length;
         return { dirty: lines.length > untracked, untracked };
       }),
-      divergence: Effect.fnUntraced(function* (dir, branch) {
+      status: Effect.fnUntraced(function* (dir) {
+        const output = yield* run(dir, [
+          "status",
+          "--porcelain=v2",
+          "--branch",
+          // Counting the commits between HEAD and its upstream can be slow, and isn't used.
+          "--no-ahead-behind",
+          "--untracked-files=normal",
+        ]);
+        const lines = output.split("\n");
+        const valueOf = (key: string) =>
+          lines.find((line) => line.startsWith(`# ${key} `))?.slice(key.length + 3);
+        const shown = valueOf("branch.head");
+        return {
+          // "(detached)" could also be a branch, and git shows "(null)" for refs that aren't one.
+          branch:
+            shown?.startsWith("(") === true
+              ? yield* symbolicRef(dir, "HEAD", "refs/heads/")
+              : shown,
+          hasCommits: valueOf("branch.oid") !== "(initial)",
+          // Changed, renamed and unmerged files.
+          dirty: lines.some((line) => /^[12u] /.test(line)),
+          untracked: lines.filter((line) => line.startsWith("? ")).length,
+        };
+      }),
+      divergence: Effect.fnUntraced(function* (dir, branch, hasCommits) {
         const ref = `refs/remotes/origin/${branch}`;
         const known = yield* commitOf(dir, ref);
         if (known === undefined) {
           return undefined;
         }
-        if ((yield* commitOf(dir, "HEAD")) === undefined) {
+        if (!(hasCommits ?? (yield* commitOf(dir, "HEAD")) !== undefined)) {
           // Cloned while the remote was empty, so there is nothing to compare yet.
           const count = yield* run(dir, ["rev-list", "--count", ref]);
           return { ahead: 0, behind: Number(count) };

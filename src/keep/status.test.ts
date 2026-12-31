@@ -107,6 +107,34 @@ describe("repoStatus", () => {
     }),
   );
 
+  it.effect("takes a renamed file for a change, also next to untracked ones", () =>
+    Effect.gen(function* () {
+      const { repo, dir } = setup();
+      git(dir, "mv", "README", "? README");
+      yield* expectStatus(repo)({ worktree: "dirty", untracked: 0 });
+      writeFileSync(join(dir, "1 scratch"), "");
+      yield* expectStatus(repo)({ worktree: "dirty", untracked: 1 });
+    }),
+  );
+
+  it.effect("reports files and the branch before the first commit", () =>
+    Effect.gen(function* () {
+      const { repo, dir } = setup();
+      git(dir, "switch", "-q", "--orphan", "new");
+      yield* expectStatus(repo)({
+        worktree: "clean",
+        branch: "new",
+        sync: { state: "off-branch" },
+        untracked: 0,
+        warnings: [],
+      });
+      writeFileSync(join(dir, "scratch"), "");
+      yield* expectStatus(repo)({ worktree: "clean", untracked: 1 });
+      git(dir, "add", "scratch");
+      yield* expectStatus(repo)({ worktree: "dirty", untracked: 0 });
+    }),
+  );
+
   it.effect("reports other branches, unpushed work and a detached HEAD", () =>
     Effect.gen(function* () {
       const { repo, dir } = setup();
@@ -270,7 +298,17 @@ describe("repoStatus", () => {
       git(dir, "switch", "-q", "--detach");
       yield* expectStatus(repo)({ warnings: [] });
       commitFile({ dir, file: "local" });
-      yield* expectStatus(repo)({ warnings: ["commits on a detached HEAD, not on any branch"] });
+      const detached = {
+        branch: undefined,
+        warnings: ["commits on a detached HEAD, not on any branch"],
+      };
+      yield* expectStatus(repo)(detached);
+      // Not a branch either.
+      git(dir, "update-ref", "refs/custom/x", "HEAD");
+      git(dir, "symbolic-ref", "HEAD", "refs/custom/x");
+      yield* expectStatus(repo)(detached);
+      git(dir, "switch", "-q", "-c", "(detached)");
+      yield* expectStatus(repo)({ branch: "(detached)", warnings: [] });
     }),
   );
 

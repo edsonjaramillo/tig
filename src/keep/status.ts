@@ -1,7 +1,7 @@
 import { Effect, Result } from "effect";
 
 import { Git } from "../services/git";
-import { inspectCheckout, refreshCheckout } from "./checkout";
+import { defaultBranchOf, inspectCheckout, refreshCheckout } from "./checkout";
 import type { KeptRepo } from "./resolve";
 
 /** Where a checkout stands relative to `origin/<default branch>`. */
@@ -41,6 +41,9 @@ const syncFrom = ({ ahead, behind }: { readonly ahead: number; readonly behind: 
   return { state: ahead > 0 ? "ahead" : "behind", ahead, behind };
 };
 
+/** How many git processes to run at once for each repo, while others may be checked as well. */
+const READS = { concurrency: 3 } as const;
+
 /** Reports the state of a repo's checkout. Offline unless `fetch` is set. */
 export const repoStatus = Effect.fnUntraced(function* (
   repo: KeptRepo,
@@ -60,9 +63,10 @@ export const repoStatus = Effect.fnUntraced(function* (
   const fetchError = Result.isFailure(refreshed) ? refreshed.failure.message : undefined;
   const warnings: Array<string> = Result.isSuccess(refreshed) ? [...refreshed.success] : [];
   const remarks = checkout.protocolNote === undefined ? [] : [checkout.protocolNote];
-  const defaultBranch = repo.branch ?? (yield* git.originHead(destination));
-  const branch = yield* git.currentBranch(destination);
-  const { dirty, untracked } = yield* git.changes(destination);
+  const [{ branch, hasCommits, dirty, untracked }, defaultBranch, unpushed] = yield* Effect.all(
+    [git.status(destination), defaultBranchOf(repo), git.unpushedBranches(destination)],
+    READS,
+  );
 
   if (branch === undefined && (yield* git.hasUnbranchedCommits(destination))) {
     warnings.push("commits on a detached HEAD, not on any branch");
@@ -73,11 +77,10 @@ export const repoStatus = Effect.fnUntraced(function* (
     sync = { state: "off-branch" };
     remarks.unshift(`default branch is ${defaultBranch}`);
   } else if (defaultBranch !== undefined) {
-    const divergence = yield* git.divergence(destination, defaultBranch);
+    const divergence = yield* git.divergence(destination, defaultBranch, hasCommits);
     sync = divergence === undefined ? sync : syncFrom(divergence);
   }
 
-  const unpushed = yield* git.unpushedBranches(destination);
   return {
     worktree: dirty ? "dirty" : "clean",
     branch,
