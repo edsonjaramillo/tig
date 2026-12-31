@@ -16,6 +16,7 @@ import {
   resolveStart,
 } from "./branch-lookup";
 import { CommandError } from "./failure";
+import { goneHint } from "./worktree-lookup";
 
 interface Options {
   /** A branch, or any commit with `detach`. */
@@ -150,22 +151,24 @@ export const worktreeAdd = Effect.fnUntraced(function* (options: Options) {
   const dir = path.resolve(".");
   const home = yield* envVar("HOME");
   const worktrees = yield* git.worktrees(dir);
+  const isLinked = yield* git.isLinkedWorktree(dir);
+  const main = yield* git.mainWorktree(dir, { worktrees, isLinked });
   if (!detach) {
     yield* requireBranchName(dir, target);
     // Before looking at the destination, which is probably that same worktree.
     const other = worktrees.find(({ branch }) => branch === target);
     if (other !== undefined) {
-      const hint = other.prunable
-        ? `, which is gone; run \`twig worktree remove ${target}\` first`
-        : "";
+      // Git lists the main worktree of a submodule somewhere else.
+      const place = { path: other === worktrees[0] ? main : other.path, home };
+      // Git doesn't check whether a locked one still exists.
+      const isGone = other.prunable || !(yield* fs.exists(place.path));
+      const hint = isGone ? goneHint(target) : `; go there with: cd ${shellPath(place)}`;
       return yield* CommandError.make({
-        message: `${target} is already checked out at ${tildePath({ path: other.path, home })}${hint}`,
+        message: `${target} is already checked out at ${tildePath(place)}${hint}`,
       });
     }
   }
 
-  const isLinked = yield* git.isLinkedWorktree(dir);
-  const main = yield* git.mainWorktree(dir, { worktrees, isLinked });
   const destination = path.resolve(
     options.directory ??
       path.join(path.dirname(main), `${path.basename(main)}.${directoryName(options)}`),

@@ -171,10 +171,19 @@ it.effect("says where a branch is already checked out", () =>
     const { root, proj } = setup();
     yield* add(proj, "x");
     const error = yield* Effect.flip(add(proj, "x"));
-    expect(error.message).toBe(`x is already checked out at ${root}/proj.x`);
+    expect(error.message).toBe(
+      `x is already checked out at ${root}/proj.x; go there with: cd ${root}/proj.x`,
+    );
+    const logged = yield* TestConsole.logLines;
+    expect(logged).toEqual([join(root, "proj.x")]);
     rmSync(join(root, "proj.x"), { recursive: true });
     const gone = yield* Effect.flip(add(proj, "x"));
     expect(gone.message).toContain("twig worktree remove x");
+    expect(gone.message).not.toContain("cd ");
+    git(proj, "worktree", "add", "-q", "--lock", "-b", "y", join(root, "y"));
+    rmSync(join(root, "y"), { recursive: true });
+    const locked = yield* Effect.flip(add(proj, "y"));
+    expect(locked.message).toContain("which is gone");
   }),
 );
 

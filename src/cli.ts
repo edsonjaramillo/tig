@@ -9,6 +9,7 @@ import type { RunOptions } from "@optique/run";
 
 import { version } from "../package.json";
 import {
+  suggestCheckedOut,
   suggestDeletableBranches,
   suggestLinkedWorktrees,
   suggestOwnRepos,
@@ -452,6 +453,38 @@ twig branch delete --merged --dry-run`,
 const worktreeCommand = command(
   "worktree",
   or(
+    command(
+      "list",
+      object({
+        command: constant("worktree list"),
+        json: option("--json", { description: message`Print JSON for scripts.` }),
+      }),
+      {
+        brief: message`Show every worktree of the repo.`,
+        description: message`Show every worktree of the repo, the main one first, and whether it has uncommitted changes or untracked files. A * marks the current one.`,
+        showUsage: true,
+      },
+    ),
+    command(
+      "path",
+      object({
+        command: constant("worktree path"),
+        branch: argument(
+          withSuggestions(string({ metavar: "BRANCH" }), {
+            mode: "async",
+            suggest: suggestCheckedOut,
+          }),
+          { description: message`The branch checked out in the worktree.` },
+        ),
+      }),
+      {
+        brief: message`Print the path of a branch's worktree.`,
+        description: message`Print the absolute path of the worktree that has a branch checked out, which can be the main one.`,
+        footer: message`Examples:${lineBreak()}
+code "$(twig worktree path feat/search)"`,
+        showUsage: true,
+      },
+    ),
     command(
       "add",
       object({

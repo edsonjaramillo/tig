@@ -252,6 +252,18 @@ export const completeLinkedWorktrees = Effect.fnUntraced(function* ({
   });
 });
 
+/** Completes the argument of `worktree path`: branches that a worktree has checked out. */
+export const completeCheckedOut = Effect.fnUntraced(function* ({ dir, prefix, words }: Typing) {
+  if (words.at(-1) === "--config") {
+    return [];
+  }
+  const home = yield* envVar("HOME");
+  const worktrees = yield* (yield* Git).worktrees(dir);
+  return worktrees.flatMap(({ path, branch }) =>
+    branch?.startsWith(prefix) === true ? [suggestion(branch, tildePath({ path, home }))] : [],
+  );
+});
+
 const GitLive = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
 
 /** Suggests nothing on errors, such as outside a repo. */
@@ -293,6 +305,15 @@ export const suggestWorktreeTargets = (prefix: string) =>
       prefix,
       words: process.argv.slice(2, -1),
     }).pipe(
+      Effect.provide(GitLive),
+      Effect.catchCause(() => Effect.succeed([])),
+    ),
+  );
+
+/** Suggests nothing on errors, such as outside a repo. */
+export const suggestCheckedOut = (prefix: string) =>
+  Effect.runPromise(
+    completeCheckedOut({ dir: process.cwd(), prefix, words: process.argv.slice(2, -1) }).pipe(
       Effect.provide(GitLive),
       Effect.catchCause(() => Effect.succeed([])),
     ),

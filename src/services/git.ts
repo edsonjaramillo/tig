@@ -39,6 +39,8 @@ interface Worktree {
   readonly branch: string | undefined;
   /** The hash of the commit checked out, or `undefined` if there are none yet or the repo is bare. */
   readonly head: string | undefined;
+  /** Whether this is a bare repo, which has no files checked out. */
+  readonly bare: boolean;
   /** Why it is locked, which may be empty, or `undefined` if it isn't. */
   readonly locked: string | undefined;
   /** Whether its directory is gone, but git still remembers it. */
@@ -513,6 +515,7 @@ export const layer = Layer.effect(
             branch: valueOf("branch")?.slice("refs/heads/".length),
             // All zeros before the first commit.
             head: head === undefined || /^0+$/.test(head) ? undefined : head,
+            bare: lines.includes("bare"),
             locked: lines.includes("locked") ? "" : valueOf("locked"),
             prunable: lines.some((line) => /^prunable( |$)/.test(line)),
           };
