@@ -5,6 +5,7 @@ import { isDirty, isOutOfSync, needsAttention, repoStatus } from "../keep/status
 import type { RepoStatus } from "../keep/status";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
+import { makeProgress } from "../output/progress";
 import { formatSummary } from "../output/summary";
 import { formatTable, oneLine } from "../output/table";
 import { AlreadyReported } from "./failure";
@@ -65,12 +66,20 @@ export const keepStatus = Effect.fnUntraced(function* (options: {
     return;
   }
 
-  const results = yield* Effect.forEach(
-    repos,
-    (repo) =>
-      Effect.result(repoStatus(repo, options)).pipe(Effect.map((result) => ({ repo, result }))),
-    { concurrency: options.jobs },
-  );
+  const results = yield* Effect.gen(function* () {
+    const progress = yield* makeProgress(process.stderr, repos.length);
+    return yield* Effect.forEach(
+      repos,
+      Effect.fnUntraced(function* (repo) {
+        const name = nameOf(repo);
+        yield* progress.update(name, options.fetch ? "fetching" : "checking");
+        const result = yield* Effect.result(repoStatus(repo, options));
+        yield* progress.finish(name);
+        return { repo, result };
+      }),
+      { concurrency: options.jobs },
+    );
+  }).pipe(Effect.scoped);
 
   // A failed fetch passes any filter, because the status may be outdated.
   const isShown = (status: RepoStatus): boolean =>

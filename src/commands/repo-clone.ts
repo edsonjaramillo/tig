@@ -3,6 +3,7 @@ import { Console, Effect, FileSystem, Path, Result } from "effect";
 import { envVar } from "../config/path";
 import { isRemoteUrl, isRepoName, parseOrigin, parseRepo } from "../keep/remote";
 import { tildePath } from "../output/path";
+import { makeProgress } from "../output/progress";
 import { Git } from "../services/git";
 import { GitHubAccount } from "../services/github";
 import { CommandError } from "./failure";
@@ -45,7 +46,19 @@ export const repoClone = Effect.fnUntraced(function* (options: {
     return yield* CommandError.make({ message: `${shown} already exists` });
   }
   yield* Console.log(`cloning into ${shown}`);
-  yield* git.clone({ url, destination, branch: undefined }).pipe(
+  yield* Effect.gen(function* () {
+    const progress = yield* makeProgress(process.stderr, 1);
+    yield* git.clone({
+      url,
+      destination,
+      branch: undefined,
+      onProgress: process.stderr.isTTY
+        ? (line) => progress.update(path.basename(destination), line)
+        : undefined,
+    });
+  }).pipe(
+    // Erases the progress before anything else is printed.
+    Effect.scoped,
     Effect.catch(
       Effect.fnUntraced(function* (error) {
         // Git keeps the repo if only checking out the files failed.
