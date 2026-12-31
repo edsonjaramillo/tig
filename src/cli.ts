@@ -8,6 +8,7 @@ import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
 
 import { version } from "../package.json";
+import { SHELLS } from "./commands/shell-init";
 import {
   suggestCheckedOut,
   suggestDeletableBranches,
@@ -450,6 +451,11 @@ twig branch delete --merged --dry-run`,
   { description: message`List, create, switch and delete branches in place.`, showUsage: false },
 );
 
+const checkedOutBranch = argument(
+  withSuggestions(string({ metavar: "BRANCH" }), { mode: "async", suggest: suggestCheckedOut }),
+  { description: message`The branch checked out in the worktree.` },
+);
+
 const worktreeCommand = command(
   "worktree",
   or(
@@ -469,13 +475,7 @@ const worktreeCommand = command(
       "path",
       object({
         command: constant("worktree path"),
-        branch: argument(
-          withSuggestions(string({ metavar: "BRANCH" }), {
-            mode: "async",
-            suggest: suggestCheckedOut,
-          }),
-          { description: message`The branch checked out in the worktree.` },
-        ),
+        branch: checkedOutBranch,
       }),
       {
         brief: message`Print the path of a branch's worktree.`,
@@ -485,6 +485,13 @@ code "$(twig worktree path feat/search)"`,
         showUsage: true,
       },
     ),
+    command("goto", object({ command: constant("worktree goto"), branch: checkedOutBranch }), {
+      brief: message`Go to a branch's worktree.`,
+      description: message`Go to the worktree that has a branch checked out, which can be the main one. Needs shell integration: see twig shell-init --help.`,
+      footer: message`Examples:${lineBreak()}
+twig worktree goto feat/search`,
+      showUsage: true,
+    }),
     command(
       "add",
       object({
@@ -559,6 +566,25 @@ cd "$(twig worktree remove .)"`,
   { description: message`Work on several branches side by side.`, showUsage: false },
 );
 
+const shellInitCommand = command(
+  "shell-init",
+  object({
+    command: constant("shell-init"),
+    shell: argument(choice(SHELLS, { metavar: "SHELL" }), {
+      description: message`The shell to print it for.`,
+    }),
+  }),
+  {
+    brief: message`Let twig change the directory of your shell.`,
+    description: message`Print a shell function that goes to the worktree after worktree add and worktree goto, and to the main one if worktree remove deleted the current directory. Load it when your shell starts.`,
+    footer: message`In ~/.zshrc:${lineBreak()}
+eval "$(twig shell-init zsh)"${lineBreak()}${lineBreak()}
+In ~/.bashrc:${lineBreak()}
+eval "$(twig shell-init bash)"`,
+    showUsage: true,
+  },
+);
+
 export const cli = merge(
   object({
     config: optional(
@@ -567,7 +593,7 @@ export const cli = merge(
       }),
     ),
   }),
-  or(configCommand, keepCommand, repoCommand, branchCommand, worktreeCommand),
+  or(configCommand, keepCommand, repoCommand, branchCommand, worktreeCommand, shellInitCommand),
 );
 
 export type Invocation = InferValue<typeof cli>;
