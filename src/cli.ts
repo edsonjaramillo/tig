@@ -2,7 +2,7 @@ import { merge, object, or, seq } from "@optique/core/constructs";
 import { lineBreak, message } from "@optique/core/message";
 import { multiple, optional, withDefault } from "@optique/core/modifiers";
 import type { InferValue, Parser } from "@optique/core/parser";
-import { argument, command, constant, negatableFlag, option } from "@optique/core/primitives";
+import { argument, command, constant, flag, negatableFlag, option } from "@optique/core/primitives";
 import { choice, integer, string, withSuggestions } from "@optique/core/valueparser";
 import { path } from "@optique/run";
 import type { RunOptions } from "@optique/run";
@@ -328,6 +328,18 @@ const branchCommand = command(
   "branch",
   or(
     command(
+      "list",
+      object({
+        command: constant("branch list"),
+        json: option("--json", { description: message`Print JSON for scripts.` }),
+      }),
+      {
+        brief: message`Show local branches, newest first.`,
+        description: message`Show local branches, newest first: whether each is merged into the default branch of origin or has unpushed commits, and how it compares with the same branch on origin. Offline, so as of the last fetch.`,
+        showUsage: true,
+      },
+    ),
+    command(
       "create",
       object({
         command: constant("branch create"),
@@ -377,33 +389,45 @@ twig branch switch -`,
     ),
     command(
       "delete",
-      object({
-        command: constant("branch delete"),
-        dryRun,
-        force: option("-f", "--force", {
-          description: message`Delete them even if that loses commits.`,
-        }),
-        branches: multiple(
-          argument(
-            withSuggestions(string({ metavar: "BRANCH" }), {
-              mode: "async",
-              suggest: suggestDeletableBranches,
+      merge(
+        // Apart from the two forms, so that it doesn't choose one of them.
+        object({ command: constant("branch delete"), dryRun }),
+        or(
+          object({
+            merged: flag("--merged", {
+              description: message`Delete every branch merged into the default branch of origin, as of the last fetch. Skips branches in use, and new ones without commits. Doesn't ask, so try --dry-run first.`,
             }),
-            { description: message`The local branches to delete.` },
-          ),
-          { min: 1 },
+          }),
+          object({
+            merged: constant(false),
+            force: option("-f", "--force", {
+              description: message`Delete them even if that loses commits.`,
+            }),
+            branches: multiple(
+              argument(
+                withSuggestions(string({ metavar: "BRANCH" }), {
+                  mode: "async",
+                  suggest: suggestDeletableBranches,
+                }),
+                { description: message`The local branches to delete.` },
+              ),
+              { min: 1 },
+            ),
+          }),
+          { errors: { noMatch: message`Name the branches to delete, or use --merged.` } },
         ),
-      }),
+      ),
       {
         brief: message`Delete local branches.`,
         description: message`Delete local branches, never those on origin. Refuses if commits would be lost, except those of a squash merge. If there is a problem with one branch, none are deleted.`,
         footer: message`Examples:${lineBreak()}
-twig branch delete feat/search fix/1234-crash`,
+twig branch delete feat/search fix/1234-crash${lineBreak()}
+twig branch delete --merged --dry-run`,
         showUsage: true,
       },
     ),
   ),
-  { description: message`Create, switch and delete branches in place.`, showUsage: false },
+  { description: message`List, create, switch and delete branches in place.`, showUsage: false },
 );
 
 const worktreeCommand = command(

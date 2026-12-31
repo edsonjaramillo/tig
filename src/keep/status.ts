@@ -1,6 +1,7 @@
 import { Effect, Result } from "effect";
 
 import { Git } from "../services/git";
+import type { Divergence } from "../services/git";
 import { defaultBranchOf, inspectCheckout, refreshCheckout } from "./checkout";
 import type { KeptRepo } from "./resolve";
 
@@ -31,7 +32,7 @@ interface PresentStatus {
 
 export type RepoStatus = { readonly worktree: "missing" } | PresentStatus;
 
-const syncFrom = ({ ahead, behind }: { readonly ahead: number; readonly behind: number }): Sync => {
+export const syncFrom = ({ ahead, behind }: Divergence): Sync => {
   if (ahead === 0 && behind === 0) {
     return { state: "up-to-date" };
   }
