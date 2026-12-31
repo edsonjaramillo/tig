@@ -54,7 +54,7 @@ it.each([
     { command: "keep run", names: [], shell: true, words: ["ls", "--config", "--help"] },
   ],
   [
-    ["repo", "create"],
+    ["repo", "create", "--public"],
     { command: "repo create", name: undefined, private: false, ssh: false, push: false },
   ],
   [
@@ -135,7 +135,7 @@ it.each([
   [["keep", "run", "git", "log"]],
   [["keep", "run", "twig", "--"]],
   [["keep", "run", "twig", "--", "--"]],
-  [["repo", "create", "a", "b"]],
+  [["repo", "create", "--public", "a", "b"]],
   [["repo", "clone"]],
   [["branch", "create"]],
   [["branch", "create", "a", "b"]],
@@ -150,6 +150,22 @@ it.each([
   [[]],
 ])("exits 1 for %j", async (args) => {
   expect(await parse(...args)).toMatchObject({ kind: "exited", exitCode: 1 });
+});
+
+it.each([
+  [[], "choose --public or --private"],
+  [["x", "--ssh"], "choose --public or --private"],
+  [["--public", "--private"], "choose either --public or --private, not both"],
+  [["--private", "x", "--public"], "choose either --public or --private, not both"],
+])("requires one visibility for repo create, not %j", async (args, error) => {
+  const result = await parse("repo", "create", ...args);
+  expect(result).toMatchObject({ kind: "exited", exitCode: 1 });
+  expect(result.stderr).toContain(`Error: ${error}\n`);
+});
+
+it("shows that repo create needs a visibility", async () => {
+  const { stdout } = await parse("repo", "create", "--help");
+  expect(stdout).toContain("repo create --private/--public [");
 });
 
 it("suggests a similar command", async () => {
