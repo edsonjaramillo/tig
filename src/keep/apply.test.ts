@@ -79,7 +79,7 @@ describe("clone", () => {
   it.effect("clones and runs hooks once", () =>
     Effect.gen(function* () {
       const { repo, read } = setup({
-        postClone: ['echo "$TIG_REPO_NAME $TIG_DESTINATION $TIG_DEFAULT_BRANCH" >> hooked'],
+        postClone: ['echo "$TWIG_REPO_NAME $TWIG_DESTINATION $TWIG_DEFAULT_BRANCH" >> hooked'],
       });
       yield* expectReport(repo, clone)({ outcome: "cloned", notes: [] });
       yield* expectReport(repo, clone)({ outcome: "present", hookRuns: [] });

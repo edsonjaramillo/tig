@@ -8,19 +8,19 @@ const withEnv = (env: Record<string, string>) =>
   Layer.merge(BunPathLayer, ConfigProvider.layer(ConfigProvider.fromEnvRecord(env)));
 
 it.effect.each([
-  ["the default", { HOME: "/h" }, undefined, "/h/.config/tig.yaml"],
-  ["XDG_CONFIG_HOME", { HOME: "/h", XDG_CONFIG_HOME: "/xdg" }, undefined, "/xdg/tig.yaml"],
+  ["the default", { HOME: "/h" }, undefined, "/h/.config/twig.yaml"],
+  ["XDG_CONFIG_HOME", { HOME: "/h", XDG_CONFIG_HOME: "/xdg" }, undefined, "/xdg/twig.yaml"],
   [
     "a relative XDG_CONFIG_HOME",
     { HOME: "/h", XDG_CONFIG_HOME: "x" },
     undefined,
-    "/h/.config/tig.yaml",
+    "/h/.config/twig.yaml",
   ],
   [
-    "TIG_CONFIG being ignored",
-    { HOME: "/h", TIG_CONFIG: "/t.yaml" },
+    "TWIG_CONFIG being ignored",
+    { HOME: "/h", TWIG_CONFIG: "/t.yaml" },
     undefined,
-    "/h/.config/tig.yaml",
+    "/h/.config/twig.yaml",
   ],
   ["--config", { XDG_CONFIG_HOME: "/xdg" }, "/flag.yaml", "/flag.yaml"],
 ] as const)("locates the config with %s", ([, env, flag, expected]) =>

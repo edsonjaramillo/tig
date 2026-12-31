@@ -15,7 +15,7 @@ const repo = (id: string): KeptRepo => ({
 });
 
 const repos = [
-  "github.com/me/tig",
+  "github.com/me/twig",
   "github.com/me/dotfiles",
   "github.com/you/dotfiles",
   "github.com/org/api",
@@ -25,10 +25,10 @@ const repos = [
 it.each([
   [[], repos.map(({ id }) => id)],
   [["you/dotfiles"], ["github.com/you/dotfiles"]],
-  [["ME/TIG"], ["github.com/me/tig"]],
+  [["ME/TWIG"], ["github.com/me/twig"]],
   [
-    ["gitlab.com/org/api", "tig", "me/tig"],
-    ["github.com/me/tig", "gitlab.com/org/api"],
+    ["gitlab.com/org/api", "twig", "me/twig"],
+    ["github.com/me/twig", "gitlab.com/org/api"],
   ],
 ])("selects %j", (names, ids) => {
   const selected = Result.getOrThrow(selectRepos({ repos, names }));
@@ -36,7 +36,7 @@ it.each([
 });
 
 it("reports every unknown and ambiguous name", () => {
-  const result = selectRepos({ repos, names: ["nope", "dotfiles", "org/api", "tig"] });
+  const result = selectRepos({ repos, names: ["nope", "dotfiles", "org/api", "twig"] });
   expect(Result.getOrThrow(Result.flip(result))).toEqual([
     '"nope" matches no kept repo (see `keep list`)',
     '"dotfiles" is ambiguous: use one of me/dotfiles, you/dotfiles',
@@ -46,7 +46,7 @@ it("reports every unknown and ambiguous name", () => {
 
 it("shows the host only when it is needed", () => {
   expect(repos.map(displayName(repos))).toEqual([
-    "me/tig",
+    "me/twig",
     "me/dotfiles",
     "you/dotfiles",
     "github.com/org/api",

@@ -29,7 +29,7 @@ const cacheDir = Effect.fnUntraced(function* () {
       : home === undefined
         ? undefined
         : path.join(home, ".cache");
-  return base === undefined ? undefined : path.join(base, "tig", "repos");
+  return base === undefined ? undefined : path.join(base, "twig", "repos");
 });
 
 /** Reads a cache file; `undefined` if it is missing, broken or too old. */

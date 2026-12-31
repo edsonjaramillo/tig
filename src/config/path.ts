@@ -20,7 +20,7 @@ interface ConfigLocation {
   readonly source: string;
 }
 
-/** Finds the config: `--config`, then `$XDG_CONFIG_HOME/tig.yaml`, then `~/.config/tig.yaml`. */
+/** Finds the config: `--config`, then `$XDG_CONFIG_HOME/twig.yaml`, then `~/.config/twig.yaml`. */
 export const locateConfig = Effect.fnUntraced(function* (flag: string | undefined) {
   const path = yield* Path.Path;
   if (flag !== undefined) {
@@ -30,7 +30,7 @@ export const locateConfig = Effect.fnUntraced(function* (flag: string | undefine
   const xdg = yield* envVar("XDG_CONFIG_HOME");
   if (xdg !== undefined && path.isAbsolute(xdg)) {
     return {
-      path: path.join(xdg, "tig.yaml"),
+      path: path.join(xdg, "twig.yaml"),
       source: "$XDG_CONFIG_HOME",
     } satisfies ConfigLocation;
   }
@@ -38,11 +38,11 @@ export const locateConfig = Effect.fnUntraced(function* (flag: string | undefine
   const home = yield* envVar("HOME");
   if (home === undefined) {
     return yield* ConfigPathError.make({
-      message: "can't locate the tig config: $HOME is not set",
+      message: "can't locate the twig config: $HOME is not set",
     });
   }
   return {
-    path: path.join(home, ".config", "tig.yaml"),
+    path: path.join(home, ".config", "twig.yaml"),
     source:
       xdg === undefined
         ? "default"

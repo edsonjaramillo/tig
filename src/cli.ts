@@ -29,7 +29,7 @@ const configCommand = command(
         all: option("--all", { description: message`Show valid files too.` }),
         files: multiple(
           argument(path({ metavar: "FILE" }), {
-            description: message`Files to check instead of the tig config.`,
+            description: message`Files to check instead of the twig config.`,
           }),
         ),
       }),
@@ -219,7 +219,7 @@ const keepCommand = command(
       object({
         command: constant("keep run"),
         shell: option("--shell", {
-          description: message`Join the words after -- into one sh script, so pipes and $TIG_* variables work.`,
+          description: message`Join the words after -- into one sh script, so pipes and $TWIG_* variables work.`,
         }),
         dryRun,
         all: option("--all", {
@@ -338,9 +338,9 @@ const worktreeCommand = command(
       brief: message`Check out a branch in its own directory.`,
       description: message`Check out a branch in its own directory, creating the branch if needed. Uncommitted changes and ignored files, such as .env, don't carry over. Prints only the path to stdout.`,
       footer: message`Examples:${lineBreak()}
-tig worktree add feat/search${lineBreak()}
-tig worktree add fix/1234-crash --from dev${lineBreak()}
-tig worktree add --detach v1.2.0`,
+twig worktree add feat/search${lineBreak()}
+twig worktree add fix/1234-crash --from dev${lineBreak()}
+twig worktree add --detach v1.2.0`,
       showUsage: true,
     },
   ),
@@ -362,7 +362,7 @@ export type Invocation = InferValue<typeof cli>;
 
 export const cliOptions = {
   // Matches the binary from `bun run build`.
-  programName: "tig",
+  programName: "twig",
   brief: message`Helpers for git and GitHub workflows.`,
   help: { command: true, option: { names: ["-h", "--help"] } },
   showDefault: true,

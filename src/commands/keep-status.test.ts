@@ -24,7 +24,7 @@ const setup = (withFailed: boolean): string => {
   writeFileSync(join(root, "dirty", "README"), "changed");
   commitFile({ dir: join(root, "ahead"), file: "local" });
   mkdirSync(join(root, "failed"));
-  const config = join(root, "tig.yaml");
+  const config = join(root, "twig.yaml");
   const entries = names.map(
     (name) =>
       `    - repo: file://${root}/remotes/me/${name}.git\n      destination: ${root}/${name}\n`,

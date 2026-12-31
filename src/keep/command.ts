@@ -15,7 +15,7 @@ interface CommandResult {
 
 const notCompleted = (problem: string) => ({ problem, exitCode: undefined });
 
-/** Runs a command in a repo's checkout, without stdin and with the `TIG_*` variables set. */
+/** Runs a command in a repo's checkout, without stdin and with the `TWIG_*` variables set. */
 export const runInCheckout = Effect.fnUntraced(function* ({
   repo,
   defaultBranch,
@@ -39,9 +39,9 @@ export const runInCheckout = Effect.fnUntraced(function* ({
         cwd: repo.destination,
         env: {
           ...UNSET_GIT_ENV,
-          TIG_REPO_NAME: repo.name,
-          TIG_DESTINATION: repo.destination,
-          TIG_DEFAULT_BRANCH: defaultBranch ?? "",
+          TWIG_REPO_NAME: repo.name,
+          TWIG_DESTINATION: repo.destination,
+          TWIG_DEFAULT_BRANCH: defaultBranch ?? "",
         },
         extendEnv: true,
         stdin: "ignore",

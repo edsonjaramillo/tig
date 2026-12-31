@@ -19,13 +19,13 @@ import { loadConfig } from "./load";
 
 let root = "";
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tig-test-"));
+  root = mkdtempSync(join(tmpdir(), "twig-test-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it.effect("creates a valid, private config and its directory, once", () =>
   Effect.gen(function* () {
-    const file = join(root, "a", "b", "tig.yaml");
+    const file = join(root, "a", "b", "twig.yaml");
     const result = yield* addStarter(file);
     expect(result).toEqual({ created: true });
     expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -42,7 +42,7 @@ it.effect("creates a valid, private config and its directory, once", () =>
 it.effect("appends through a symlink, keeping the text and mode", () =>
   Effect.gen(function* () {
     const target = join(root, "real.yaml");
-    const file = join(root, "tig.yaml");
+    const file = join(root, "twig.yaml");
     writeFileSync(target, "# mine");
     chmodSync(target, 0o640);
     symlinkSync(target, file);
@@ -55,12 +55,12 @@ it.effect("appends through a symlink, keeping the text and mode", () =>
 
 it.effect.each([
   ["an empty keep section", "keep:\n", "already has a keep section"],
-  ["an unknown key", "kep:\n", "tig.yaml:1:1: kep: unknown key"],
+  ["an unknown key", "kep:\n", "twig.yaml:1:1: kep: unknown key"],
   ["a flow mapping", "{}\n", "can't append a keep section"],
-  ["broken YAML", 'a: "\n', "tig.yaml:"],
+  ["broken YAML", 'a: "\n', "twig.yaml:"],
 ] as const)("leaves a config with %s alone", ([, text, message]) =>
   Effect.gen(function* () {
-    const file = join(root, "tig.yaml");
+    const file = join(root, "twig.yaml");
     writeFileSync(file, text);
     const error = yield* Effect.flip(addStarter(file));
     expect(error.message).toContain(message);

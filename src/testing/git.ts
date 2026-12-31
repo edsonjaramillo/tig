@@ -26,7 +26,7 @@ export const commitFile = ({
 export const gitSandbox = (): { readonly root: string } => {
   const sandbox = { root: "" };
   beforeEach(() => {
-    sandbox.root = realpathSync(mkdtempSync(join(tmpdir(), "tig-test-")));
+    sandbox.root = realpathSync(mkdtempSync(join(tmpdir(), "twig-test-")));
     // Node looks up commands slowly when $PATH is long; keep only the directory git is in and the
     // system ones. In a git hook the former is git's libexec directory, which doesn't have `sh`.
     const path = process.env["PATH"] ?? "";

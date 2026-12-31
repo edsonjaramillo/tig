@@ -28,7 +28,7 @@ describe("parseConfig accepts", () => {
     ["one name on two hosts", keep(entry("a/b", "/x"), entry("gitlab.com/a/b", "/y")), 2],
   ] as const)("%s", ([, yaml, count]) =>
     Effect.gen(function* () {
-      const config = yield* parseConfig(yaml, "tig.yaml");
+      const config = yield* parseConfig(yaml, "twig.yaml");
       expect(config.keep).toHaveLength(count);
     }).pipe(Effect.provide(TestLayer)),
   );
@@ -45,7 +45,7 @@ describe("parseConfig accepts", () => {
       post_clone: [task build]
       post_pull: [go mod download, task build]
 `,
-        "tig.yaml",
+        "twig.yaml",
       );
       expect(config.keep).toEqual([
         {
@@ -74,7 +74,7 @@ describe("parseConfig accepts", () => {
       repo: c/d
       destination: /y
 `,
-        "tig.yaml",
+        "twig.yaml",
       );
       expect(config.keep.map(({ name, branch }) => [name, branch])).toEqual([
         ["a/b", "dev"],
@@ -86,7 +86,7 @@ describe("parseConfig accepts", () => {
 
 describe("parseConfig rejects", () => {
   it.effect.each([
-    ["an unknown top-level key", "kep:\n", "tig.yaml:1:1: kep: unknown key (known keys: keep)"],
+    ["an unknown top-level key", "kep:\n", "twig.yaml:1:1: kep: unknown key (known keys: keep)"],
     [
       "an unknown nested key",
       keep(entry("a/b", "/x", "      dir: /y\n")),
@@ -127,12 +127,12 @@ describe("parseConfig rejects", () => {
     ["a parent destination", keep(entry("a/b", "/x/d"), entry("c/d", "/x")), "contains"],
     ["a second document", "keep: {}\n---\n", ":2:1: only one YAML document"],
     ["a duplicate key", "keep: {}\nkeep: {}\n", ":2:1: "],
-    ["broken YAML", "keep: [1", "tig.yaml:1:"],
+    ["broken YAML", "keep: [1", "twig.yaml:1:"],
     ["an undefined alias", "keep: *nope\n", ":1:7: "],
     ["a self-referencing alias", "keep: &a\n  repos: *a\n", ":2:10: alias *a"],
   ] as const)("%s", ([, yaml, expected]) =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(parseConfig(yaml, "tig.yaml"));
+      const error = yield* Effect.flip(parseConfig(yaml, "twig.yaml"));
       expect(error.message).toContain(expected);
     }).pipe(Effect.provide(TestLayer)),
   );
@@ -182,8 +182,8 @@ it.effect("locates a missing key at the entry that merges, not at the anchor", (
 describe("loadConfig", () => {
   it.effect("reports a missing file", () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(loadConfig("/nope/tig.yaml"));
-      expect(error.message).toBe("/nope/tig.yaml: file not found");
+      const error = yield* Effect.flip(loadConfig("/nope/twig.yaml"));
+      expect(error.message).toBe("/nope/twig.yaml: file not found");
     }).pipe(Effect.provide(TestLayer)),
   );
 

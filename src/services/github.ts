@@ -36,7 +36,7 @@ export class GitHubAccount extends Context.Service<
      */
     readonly ownRepos: Effect.Effect<ReadonlyArray<typeof OwnRepo.Type>, GitHubAccountError>;
   }
->()("tig/services/github/GitHubAccount") {}
+>()("twig/services/github/GitHubAccount") {}
 
 const describeError = (error: GitHubError): string => {
   switch (error._tag) {

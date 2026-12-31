@@ -41,7 +41,7 @@ const checkout = (name: string, origin?: string): string => {
   return dir;
 };
 
-const configFile = () => join(sandbox.root, "conf", "tig.yaml");
+const configFile = () => join(sandbox.root, "conf", "twig.yaml");
 const writeConfigText = (text: string): void => {
   mkdirSync(join(sandbox.root, "conf"));
   writeFileSync(configFile(), text, { mode: 0o600 });
@@ -64,8 +64,8 @@ it.effect("creates a private config, then adds to it", () =>
     );
     const logged = yield* TestConsole.logLines;
     expect(logged).toEqual([
-      "added me/a at ~/a to ~/conf/tig.yaml",
-      `added you/not-cloned at ${process.cwd()}/not-cloned to ~/conf/tig.yaml`,
+      "added me/a at ~/a to ~/conf/twig.yaml",
+      `added you/not-cloned at ${process.cwd()}/not-cloned to ~/conf/twig.yaml`,
       "clone it with `keep clone you/not-cloned`",
     ]);
   }).pipe(Effect.provide(TestLayer)),
@@ -118,7 +118,7 @@ it.effect("keeps the mode and a symlink, and leaves no draft behind", () =>
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(statSync(configFile()).mode & 0o777).toBe(0o640);
     expect(readFileSync(configFile(), "utf8")).toMatch(/^# mine\nkeep:\n {2}repos:\n/);
-    expect(readdirSync(join(sandbox.root, "conf"))).toEqual(["tig.yaml"]);
+    expect(readdirSync(join(sandbox.root, "conf"))).toEqual(["twig.yaml"]);
   }).pipe(Effect.provide(TestLayer)),
 );
 

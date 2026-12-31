@@ -55,7 +55,7 @@ const NETWORK_TIMEOUT: Duration.Input = "2 minutes";
 /** Long, because big repos take a while. It only has to end a stalled clone or push eventually. */
 const TRANSFER_TIMEOUT: Duration.Input = "30 minutes";
 
-/** Set when tig runs inside a git hook; they would redirect git to that repo. */
+/** Set when twig runs inside a git hook; they would redirect git to that repo. */
 export const UNSET_GIT_ENV = {
   GIT_DIR: undefined,
   GIT_WORK_TREE: undefined,
@@ -143,7 +143,7 @@ export class Git extends Context.Service<
       options: { readonly destination: string; readonly start: WorktreeStart },
     ): Effect.Effect<void, GitError>;
   }
->()("tig/services/git") {}
+>()("twig/services/git") {}
 
 const worktreeArgs = (destination: string, start: WorktreeStart): ReadonlyArray<string> => {
   switch (start.kind) {
@@ -361,7 +361,7 @@ export const layer = Layer.effect(
         const sshCommand = yield* envVar("GIT_SSH_COMMAND");
         yield* runWithin(
           TRANSFER_TIMEOUT,
-          // Run from the root, so the config of a repo tig is started in doesn't apply.
+          // Run from the root, so the config of a repo twig is started in doesn't apply.
           "/",
           [
             "clone",

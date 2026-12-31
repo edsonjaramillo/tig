@@ -9,7 +9,7 @@ class ConfigInitError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ConfigInitError", { message: Schema.String }) {}
 
-const STARTER = `# Repositories tig keeps on this machine. Run \`keep sync\` after editing.
+const STARTER = `# Repositories twig keeps on this machine. Run \`keep sync\` after editing.
 keep:
   # protocol: https # https | ssh; default https; applies to shorthand repos
   repos:

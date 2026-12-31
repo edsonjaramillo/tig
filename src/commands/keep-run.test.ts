@@ -24,17 +24,17 @@ const setup = (words: ReadonlyArray<string>, names: ReadonlyArray<string>) => {
     return `    - repo: ${url}\n      destination: ${root}/${name}\n`;
   });
   mkdirSync(join(root, "broken"));
-  const config = join(root, "tig.yaml");
+  const config = join(root, "twig.yaml");
   writeFileSync(config, `keep:\n  repos:\n${entries.join("")}`, { mode: 0o600 });
   return { config, names, words, jobs: 4, shell: false, dryRun: false, all: false, json: false };
 };
 
 const printed = TestConsole.logLines.pipe(Effect.map((lines) => lines.join("\n")));
 
-it.effect("prints output in config order, with the TIG_* variables set", () =>
+it.effect("prints output in config order, with the TWIG_* variables set", () =>
   Effect.gen(function* () {
     const script =
-      '[ "$TIG_REPO_NAME" = me/a ] && /bin/sleep 0.2; echo "$TIG_REPO_NAME $TIG_DEFAULT_BRANCH"; echo err >&2; [ "$PWD" = "$TIG_DESTINATION" ]';
+      '[ "$TWIG_REPO_NAME" = me/a ] && /bin/sleep 0.2; echo "$TWIG_REPO_NAME $TWIG_DEFAULT_BRANCH"; echo err >&2; [ "$PWD" = "$TWIG_DESTINATION" ]';
     yield* keepRun(setup(["sh", "-c", script], ["a", "b", "missing"]));
     const output = yield* printed;
     expect(output).toBe(
@@ -50,12 +50,12 @@ it.effect("prints output in config order, with the TIG_* variables set", () =>
 
 it.effect("passes words on untouched, or joins them with --shell", () =>
   Effect.gen(function* () {
-    const options = setup(["/bin/echo", "$TIG_REPO_NAME", "|", "/usr/bin/tr a-z A-Z"], ["a"]);
+    const options = setup(["/bin/echo", "$TWIG_REPO_NAME", "|", "/usr/bin/tr a-z A-Z"], ["a"]);
     yield* keepRun(options);
     yield* keepRun({ ...options, shell: true });
     const output = yield* printed;
     expect(output).toBe(
-      "==> me/a\n$TIG_REPO_NAME | /usr/bin/tr a-z A-Z\nran 1\n==> me/a\nME/A\nran 1",
+      "==> me/a\n$TWIG_REPO_NAME | /usr/bin/tr a-z A-Z\nran 1\n==> me/a\nME/A\nran 1",
     );
   }).pipe(Effect.provide(TestLayer)),
 );
@@ -107,14 +107,14 @@ it.effect("reports a command that doesn't exist", () =>
 it.live("prints finished results on interruption", () =>
   Effect.gen(function* () {
     const script =
-      'echo "$TIG_REPO_NAME"; [ "$TIG_REPO_NAME" = me/b ] || exec /bin/sleep 30; echo > done';
+      'echo "$TWIG_REPO_NAME"; [ "$TWIG_REPO_NAME" = me/b ] || exec /bin/sleep 30; echo > done';
     const fiber = yield* Effect.forkChild(keepRun(setup(["sh", "-c", script], ["a", "b"])));
     yield* Effect.promise(() =>
       vi.waitFor(() => expect(existsSync(join(sandbox.root, "b", "done"))).toBe(true), {
         timeout: 4000,
       }),
     );
-    // Give tig a moment to notice that the command ended.
+    // Give twig a moment to notice that the command ended.
     yield* Effect.sleep("300 millis");
     yield* Fiber.interrupt(fiber);
     const output = yield* printed;

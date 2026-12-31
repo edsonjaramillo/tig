@@ -36,7 +36,7 @@ export const writeConfig = Effect.fnUntraced(
         (error) => error.reason._tag === "AlreadyExists",
         () =>
           ConfigWriteError.make({
-            message: `another tig is changing it; if not, delete ${draft} and try again`,
+            message: `another twig is changing it; if not, delete ${draft} and try again`,
           }),
       ),
     );

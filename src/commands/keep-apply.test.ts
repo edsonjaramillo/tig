@@ -19,7 +19,7 @@ const setup = (hook: string) => {
   const present = createRemote({ root, name: "me/present" });
   const missing = createRemote({ root, name: "me/missing" });
   git(root, "clone", "-q", present.url, "present");
-  const config = join(root, "tig.yaml");
+  const config = join(root, "twig.yaml");
   writeFileSync(
     config,
     `keep:

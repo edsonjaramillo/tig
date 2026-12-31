@@ -11,11 +11,11 @@ import { cachedRepos } from "./repo-cache";
 
 let root = "";
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tig-test-"));
+  root = mkdtempSync(join(tmpdir(), "twig-test-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-const cacheFiles = () => readdirSync(join(root, "tig", "repos"));
+const cacheFiles = () => readdirSync(join(root, "twig", "repos"));
 
 /** Lists repos named after the account and the number of requests so far. */
 const setup = () => {
@@ -67,7 +67,7 @@ it.effect("is private, and survives a broken file", () =>
     const list = setup();
     yield* list("alice");
     const [name = ""] = cacheFiles();
-    const file = join(root, "tig", "repos", name);
+    const file = join(root, "twig", "repos", name);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(name).not.toContain("alice");
     writeFileSync(file, "{");

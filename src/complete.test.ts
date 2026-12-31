@@ -22,10 +22,10 @@ import { commitFile, createRemote, git, gitSandbox } from "./testing/git";
 const sandbox = gitSandbox();
 let root = "";
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "tig-test-"));
-  const repos = ["me/tig", "me/dotfiles", "you/dotfiles", "org/api", "gitlab.com/org/api"];
+  root = mkdtempSync(join(tmpdir(), "twig-test-"));
+  const repos = ["me/twig", "me/dotfiles", "you/dotfiles", "org/api", "gitlab.com/org/api"];
   const entries = repos.map((repo, index) => `    - {repo: ${repo}, destination: /${index}}\n`);
-  writeFileSync(join(root, "tig.yaml"), `keep:\n  repos:\n${entries.join("")}`);
+  writeFileSync(join(root, "twig.yaml"), `keep:\n  repos:\n${entries.join("")}`);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -34,15 +34,15 @@ it.effect.each([
     "every repo",
     "",
     [],
-    ["me/tig", "me/dotfiles", "you/dotfiles", "github.com/org/api", "gitlab.com/org/api"],
+    ["me/twig", "me/dotfiles", "you/dotfiles", "github.com/org/api", "gitlab.com/org/api"],
   ],
-  ["full names", "me/", [], ["me/tig", "me/dotfiles"]],
-  ["short names if unambiguous", "t", [], ["tig"]],
+  ["full names", "me/", [], ["me/twig", "me/dotfiles"]],
+  ["short names if unambiguous", "t", [], ["twig"]],
   ["nothing for ambiguous short names", "dot", [], []],
-  ["repos not given yet", "me/", ["TIG"], ["me/dotfiles"]],
+  ["repos not given yet", "me/", ["TWIG"], ["me/dotfiles"]],
 ] as const)("completes %s", ([, prefix, given, expected]) =>
   Effect.gen(function* () {
-    const config = join(root, "tig.yaml");
+    const config = join(root, "twig.yaml");
     const spaced = yield* completeRepos({
       prefix,
       words: ["--config", config, "keep", "pull", ...given],
@@ -57,12 +57,12 @@ it.effect.each([
 );
 
 it.effect.each([
-  ["the command of keep run", ["keep", "run", "tig", "--"]],
+  ["the command of keep run", ["keep", "run", "twig", "--"]],
   ["the value of an option", ["keep", "pull", "--jobs"]],
   ["the kind of hooks", ["keep", "hooks"]],
 ] as const)("offers no repos for %s", ([, words]) =>
   Effect.gen(function* () {
-    const config = `--config=${join(root, "tig.yaml")}`;
+    const config = `--config=${join(root, "twig.yaml")}`;
     const found = yield* completeRepos({
       prefix: "",
       words: [...words.slice(0, 2), config, ...words.slice(2)],
@@ -72,8 +72,8 @@ it.effect.each([
 );
 
 it.effect.each([
-  ["everything", "", ["me/tig", "me/api"]],
-  ["full names", "me/t", ["me/tig"]],
+  ["everything", "", ["me/twig", "me/api"]],
+  ["full names", "me/t", ["me/twig"]],
   ["names alone", "a", ["api"]],
   ["nothing of others", "you/", []],
 ] as const)("completes own repos: %s", ([, prefix, expected]) =>
@@ -87,7 +87,7 @@ it.effect.each([
         createRepo: () => Effect.die("not used"),
         ownName: () => Effect.die("not used"),
         ownRepos: Effect.succeed([
-          { name: "me/tig", description: "" },
+          { name: "me/twig", description: "" },
           { name: "me/api", description: "An API" },
         ]),
       }),
