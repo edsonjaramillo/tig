@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import { Git } from "../services/git";
 import { inspectCheckout, refreshCheckout } from "./checkout";
@@ -21,6 +21,8 @@ interface PresentStatus {
   readonly untracked: number;
   /** Branches with unpushed commits, except one that `sync` already covers. */
   readonly unpushed: ReadonlyArray<string>;
+  /** Why fetching failed, which leaves the rest as of the last fetch. */
+  readonly fetchError: string | undefined;
   /** Things found while checking that need attention. */
   readonly warnings: ReadonlyArray<string>;
   /** Worth mentioning, but no reason to show the repo. */
@@ -51,7 +53,12 @@ export const repoStatus = Effect.fnUntraced(function* (
     return { worktree: "missing" } satisfies RepoStatus;
   }
 
-  const warnings = options.fetch ? yield* refreshCheckout(repo) : [];
+  // Everything else is known locally, so it's still worth showing if fetching fails.
+  const refreshed = options.fetch
+    ? yield* Effect.result(refreshCheckout(repo))
+    : Result.succeed([]);
+  const fetchError = Result.isFailure(refreshed) ? refreshed.failure.message : undefined;
+  const warnings: Array<string> = Result.isSuccess(refreshed) ? [...refreshed.success] : [];
   const remarks = checkout.protocolNote === undefined ? [] : [checkout.protocolNote];
   const defaultBranch = repo.branch ?? (yield* git.originHead(destination));
   const branch = yield* git.currentBranch(destination);
@@ -77,6 +84,7 @@ export const repoStatus = Effect.fnUntraced(function* (
     sync,
     untracked,
     unpushed: unpushed.filter((name) => !("ahead" in sync) || name !== branch),
+    fetchError,
     warnings,
     remarks,
   } satisfies RepoStatus;
@@ -94,4 +102,5 @@ export const needsAttention = (status: RepoStatus): boolean =>
   status.sync.state !== "up-to-date" ||
   status.untracked > 0 ||
   status.unpushed.length > 0 ||
+  status.fetchError !== undefined ||
   status.warnings.length > 0;
