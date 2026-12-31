@@ -62,6 +62,18 @@ it.effect.each([
   }).pipe(Effect.provide(BunServices.layer)),
 );
 
+it.effect("completes repos for keep remove, except those already typed", () =>
+  Effect.gen(function* () {
+    const words = ["--config", join(root, "twig.yaml"), "keep", "remove", "twig", "you/dotfiles"];
+    const found = yield* completeRepos({ prefix: "", words });
+    expect(found.map(({ text }) => text)).toEqual([
+      "me/dotfiles",
+      "github.com/org/api",
+      "gitlab.com/org/api",
+    ]);
+  }).pipe(Effect.provide(BunServices.layer)),
+);
+
 it.effect.each([
   ["the command of keep run", ["keep", "run", "twig", "--"]],
   ["the value of an option", ["keep", "pull", "--jobs"]],

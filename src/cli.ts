@@ -166,6 +166,25 @@ const keepCommand = command(
       { description: message`Add a checkout or repo to the config.`, showUsage: true },
     ),
     command(
+      "remove",
+      object({
+        command: constant("keep remove"),
+        names: multiple(
+          argument(repoName, {
+            description: message`The repos to remove: repo, owner/repo or host/owner/repo.`,
+          }),
+          { min: 1 },
+        ),
+      }),
+      {
+        brief: message`Remove repos from the config.`,
+        description: message`Remove repos from the config, leaving the rest of the file as it is. Never deletes a checkout.`,
+        footer: message`Examples:${lineBreak()}
+twig keep remove dotfiles me/blog`,
+        showUsage: true,
+      },
+    ),
+    command(
       "status",
       object({
         command: constant("keep status"),

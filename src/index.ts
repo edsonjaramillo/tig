@@ -15,6 +15,7 @@ import { AlreadyReported } from "./commands/failure";
 import { keepAdd } from "./commands/keep-add";
 import { keepApply } from "./commands/keep-apply";
 import { keepList } from "./commands/keep-list";
+import { keepRemove } from "./commands/keep-remove";
 import { keepRun } from "./commands/keep-run";
 import { keepStatus } from "./commands/keep-status";
 import { repoClone } from "./commands/repo-clone";
@@ -34,6 +35,8 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* configInit(invocation);
     case "keep add":
       return yield* keepAdd(invocation);
+    case "keep remove":
+      return yield* keepRemove(invocation);
     case "keep list":
       return yield* keepList(invocation);
     case "keep status":

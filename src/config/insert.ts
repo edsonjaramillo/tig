@@ -1,5 +1,6 @@
-import { isCollection, isMap, isPair, isScalar, isSeq, parseAllDocuments, stringify } from "yaml";
-import type { YAMLMap } from "yaml";
+import { isMap, isSeq, parseAllDocuments, stringify } from "yaml";
+
+import { columnOf, endBelow, endOf, findPair, isEmpty, startOf } from "./layout";
 
 interface NewEntry {
   readonly repo: string;
@@ -21,29 +22,6 @@ export const entryLines = ({ repo, destination }: NewEntry): ReadonlyArray<strin
 const indent = (lines: ReadonlyArray<string>, width: number): ReadonlyArray<string> =>
   lines.map((line) => " ".repeat(width) + line);
 
-const findPair = (map: YAMLMap, name: string) =>
-  map.items.find(({ key }) => isScalar(key) && key.value === name);
-
-const startOf = (node: unknown): number | undefined =>
-  isScalar(node) || isCollection(node) ? node.range?.[0] : undefined;
-
-/** Where a node's own text ends. The range of a block collection also covers comments after it. */
-const endOf = (node: unknown): number | undefined => {
-  if (isCollection(node) && node.flow !== true) {
-    return endOf(node.items.at(-1));
-  }
-  if (isPair(node)) {
-    return endOf(node.value) ?? endOf(node.key);
-  }
-  return isScalar(node) || isCollection(node) ? node.range?.[1] : undefined;
-};
-
-const columnOf = (text: string, offset: number): number =>
-  offset - (text.lastIndexOf("\n", offset - 1) + 1);
-
-const isEmpty = (node: unknown): boolean =>
-  node === null || (isScalar(node) && node.value === null && (node.source ?? "") === "");
-
 /**
  * Inserts lines below the one `offset` is on, and below comments that directly follow it and are
  * indented deeper than `column`, as those belong to what is there already.
@@ -55,21 +33,7 @@ const insertBelow = (options: {
   readonly lines: ReadonlyArray<string>;
 }): string => {
   const { text, offset, column, lines } = options;
-  const nextLine = (from: number): number => {
-    const end = text.indexOf("\n", from);
-    return end === -1 ? text.length : end + 1;
-  };
-  // Block scalars end with their newline.
-  let position = text[offset - 1] === "\n" ? offset : nextLine(offset);
-  const comment = /([ \t]*)#/y;
-  for (;;) {
-    comment.lastIndex = position;
-    const [, space] = comment.exec(text) ?? [];
-    if (space === undefined || space.length <= column) {
-      break;
-    }
-    position = nextLine(position);
-  }
+  const position = endBelow({ text, offset, column });
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   const before = text.slice(0, position);
   const start = before.endsWith("\n") ? "" : eol;
@@ -91,7 +55,7 @@ export const insertEntry = ({
   const item = entryLines(entry);
   const [document] = parseAllDocuments(text);
   const root = document?.contents;
-  const keep = isMap(root) ? findPair(root, "keep") : undefined;
+  const keep = isMap(root) ? findPair({ map: root, name: "keep" }) : undefined;
   if (keep === undefined) {
     const section = ["keep:", "  repos:", ...indent(item, 4)];
     return `${text}${separatorAfter(text)}${section.join("\n")}\n`;
@@ -101,16 +65,16 @@ export const insertEntry = ({
   if (keepStart === undefined) {
     return undefined;
   }
-  const keepColumn = columnOf(text, keepStart);
+  const keepColumn = columnOf({ text, offset: keepStart });
   const section = keep.value;
-  const repos = isMap(section) ? findPair(section, "repos") : undefined;
+  const repos = isMap(section) ? findPair({ map: section, name: "repos" }) : undefined;
   if (repos === undefined) {
     const offset = endOf(keep);
     const first = isMap(section) && section.flow !== true ? startOf(section) : undefined;
     if (offset === undefined || (first === undefined && !isEmpty(section))) {
       return undefined;
     }
-    const width = first === undefined ? keepColumn + 2 : columnOf(text, first);
+    const width = first === undefined ? keepColumn + 2 : columnOf({ text, offset: first });
     const lines = indent(["repos:", ...indent(item, 2)], width);
     return insertBelow({ text, offset, column: keepColumn, lines });
   }
@@ -120,7 +84,7 @@ export const insertEntry = ({
   if (reposStart === undefined || offset === undefined) {
     return undefined;
   }
-  const column = columnOf(text, reposStart);
+  const column = columnOf({ text, offset: reposStart });
   const lines = indent(item, column + 2);
   const list = repos.value;
   if (isEmpty(list)) {
@@ -140,7 +104,7 @@ export const insertEntry = ({
     const rest = before + text.slice(offset);
     return insertBelow({ text: rest, offset: before.length, column, lines });
   }
-  const dashColumn = columnOf(text, listStart);
+  const dashColumn = columnOf({ text, offset: listStart });
   const [last, secondLast] = list.items.toReversed();
   // Follow the style of a list whose entries are separated by blank lines.
   const gap = secondLast === undefined ? "" : text.slice(endOf(secondLast), startOf(last));
