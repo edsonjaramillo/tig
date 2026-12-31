@@ -7,7 +7,7 @@ import { Effect, Fiber, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, createRemote, gitSandbox } from "../testing/git";
 import { keepApply } from "./keep-apply";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
@@ -18,7 +18,7 @@ const setup = (hook: string) => {
   const { root } = sandbox;
   const present = createRemote({ root, name: "me/present" });
   const missing = createRemote({ root, name: "me/missing" });
-  git(root, "clone", "-q", present.url, "present");
+  cloneRemote({ bare: present.bare, dir: join(root, "present") });
   const config = join(root, "twig.yaml");
   writeFileSync(
     config,

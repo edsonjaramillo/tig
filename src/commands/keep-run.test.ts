@@ -7,7 +7,7 @@ import { Effect, Fiber, Layer, Runtime } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, createRemote, gitSandbox } from "../testing/git";
 import { keepRun } from "./keep-run";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
@@ -17,9 +17,9 @@ const sandbox = gitSandbox();
 const setup = (words: ReadonlyArray<string>, names: ReadonlyArray<string>) => {
   const { root } = sandbox;
   const entries = ["a", "b", "missing", "broken"].map((name) => {
-    const { url } = createRemote({ root, name: `me/${name}` });
+    const { url, bare } = createRemote({ root, name: `me/${name}` });
     if (name === "a" || name === "b") {
-      git(root, "clone", "-q", url, name);
+      cloneRemote({ bare, dir: join(root, name) });
     }
     return `    - repo: ${url}\n      destination: ${root}/${name}\n`;
   });

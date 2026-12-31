@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, commitFile, createRemote, git, gitSandbox } from "../testing/git";
 import { worktreeRemove } from "./worktree-remove";
 
 const sandbox = gitSandbox();
@@ -32,9 +32,9 @@ const remove = (
 /** Clones a remote to `<root>/proj`, with a worktree for the new branch `feat/x` at `<root>/x`. */
 const setup = () => {
   const { root } = sandbox;
-  const { url } = createRemote({ root, name: "proj" });
+  const { url, bare } = createRemote({ root, name: "proj" });
   const proj = join(root, "proj");
-  git(root, "clone", "-q", url, proj);
+  cloneRemote({ bare, dir: proj });
   const dir = join(root, "x");
   git(proj, "worktree", "add", "-q", "--no-track", "-b", "feat/x", dir, "origin/main");
   /** Adds a worktree without a branch at `<root>/<name>`. */

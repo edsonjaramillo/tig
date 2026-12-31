@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 
 import { layer as GitLayer } from "../services/git";
-import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, commitFile, createRemote, git, gitSandbox } from "../testing/git";
 import { keptRepo } from "../testing/kept";
 import { applyRepo } from "./apply";
 import type { Operation } from "./plan";
@@ -55,7 +55,7 @@ const setup = (options: Partial<KeptRepo> = {}) => {
 /** Like `setup`, with an up-to-date checkout. */
 const setupCloned = (options?: Partial<KeptRepo>) => {
   const result = setup(options);
-  git(sandbox.root, "clone", "-q", result.remote.url, result.dir);
+  cloneRemote({ bare: result.remote.bare, dir: result.dir });
   return result;
 };
 
@@ -305,7 +305,10 @@ describe("pull", () => {
 describe("dry run", () => {
   it.effect("changes nothing and stays offline", () =>
     Effect.gen(function* () {
-      const { repo, dir, push } = setup({ postClone: ["touch hooked"], postPull: ["deps"] });
+      const { remote, repo, dir, push } = setup({
+        postClone: ["touch hooked"],
+        postPull: ["deps"],
+      });
       const dryRun = { dryRun: true };
       yield* expectReport(
         repo,
@@ -317,7 +320,7 @@ describe("dry run", () => {
       });
       expect(existsSync(dir)).toBe(false);
 
-      git(sandbox.root, "clone", "-q", repo.cloneUrl, dir);
+      cloneRemote({ bare: remote.bare, dir });
       push("new");
       yield* expectReport(repo, sync, dryRun)({ outcome: "would fetch" });
       git(dir, "fetch", "-q");

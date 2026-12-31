@@ -7,7 +7,7 @@ import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, commitFile, createRemote, git, gitSandbox } from "../testing/git";
 import { keptRepo } from "../testing/kept";
 import type { KeptRepo } from "./resolve";
 import { isDirty, isOutOfSync, needsAttention, repoStatus } from "./status";
@@ -22,7 +22,7 @@ const kept = (url: string, branch?: string): KeptRepo =>
 const setup = () => {
   const remote = createRemote({ root: sandbox.root, name: "me/proj" });
   const repo = kept(remote.url);
-  git(sandbox.root, "clone", "-q", remote.url, repo.destination);
+  cloneRemote({ bare: remote.bare, dir: repo.destination });
   return { remote, repo, dir: repo.destination };
 };
 

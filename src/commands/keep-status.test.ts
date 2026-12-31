@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, commitFile, createRemote, gitSandbox } from "../testing/git";
 import { keepStatus } from "./keep-status";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
@@ -18,8 +18,8 @@ const setup = (withFailed: boolean): string => {
   const { root } = sandbox;
   const names = ["clean", "dirty", "ahead", "missing", ...(withFailed ? ["failed"] : [])];
   for (const name of ["clean", "dirty", "ahead"]) {
-    const { url } = createRemote({ root, name: `me/${name}` });
-    git(root, "clone", "-q", url, name);
+    const { bare } = createRemote({ root, name: `me/${name}` });
+    cloneRemote({ bare, dir: join(root, name) });
   }
   writeFileSync(join(root, "dirty", "README"), "changed");
   commitFile({ dir: join(root, "ahead"), file: "local" });

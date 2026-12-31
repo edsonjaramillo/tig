@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
 import { layer as GitLayer } from "../services/git";
-import { commitFile, createRemote, git, gitSandbox } from "../testing/git";
+import { cloneRemote, commitFile, createRemote, git, gitSandbox } from "../testing/git";
 import { worktreeAdd } from "./worktree-add";
 
 const sandbox = gitSandbox();
@@ -36,7 +36,7 @@ const setup = () => {
   const { root } = sandbox;
   const { url, work, bare } = createRemote({ root, name: "proj" });
   const proj = join(root, "proj");
-  git(root, "clone", "-q", url, proj);
+  cloneRemote({ bare, dir: proj });
   /** Pushes a branch with a commit of its own, which the clone doesn't know about yet. */
   const pushBranch = (branch: string): string => {
     git(work, "switch", "-q", "-c", branch, "main");
