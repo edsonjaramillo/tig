@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
@@ -57,6 +57,24 @@ it.effect("fetches and tracks a branch that is only on origin", () =>
       "fetching origin",
       `created branch feat/x tracking origin/feat/x at ${short(proj)}`,
     ]);
+  }),
+);
+
+it.effect("fetches only the branch it switches to, contacting origin once", () =>
+  Effect.gen(function* () {
+    const { proj, push } = cloneProject(sandbox.root);
+    push("other");
+    push("x");
+    git(proj, "fetch", "-q");
+    const before = git(proj, "rev-parse", "origin/other");
+    push("other", "more");
+    const commit = push("x", "newer");
+    const log = join(sandbox.root, "contacts");
+    git(proj, "config", "remote.origin.uploadpack", `echo x >>'${log}'; git-upload-pack`);
+    yield* switchTo(proj, "x");
+    expect(head(proj)).toBe(commit);
+    expect(git(proj, "rev-parse", "origin/other")).toBe(before);
+    expect(readFileSync(log, "utf8")).toBe("x\n");
   }),
 );
 
@@ -221,6 +239,21 @@ it.effect("changes nothing if a branch of origin conflicts with a longer local n
     expect(error.message).toContain("refs/heads/feat/x");
     expect(git(proj, "status", "--porcelain")).toBe("");
     expect(current(proj)).toBe("main");
+  }),
+);
+
+it.effect("makes way for a branch if fetching prunes, and reports the conflict otherwise", () =>
+  Effect.gen(function* () {
+    const { proj, bare, push } = cloneProject(sandbox.root);
+    push("feat");
+    git(proj, "fetch", "-q");
+    git(bare, "branch", "-D", "feat");
+    git(bare, "branch", "feat/x", "main");
+    const error = yield* Effect.flip(switchTo(proj, "feat/x"));
+    expect(error.message).toContain("can't fetch from origin: git fetch:");
+    git(proj, "config", "fetch.prune", "true");
+    yield* switchTo(proj, "feat/x");
+    expect(current(proj)).toBe("feat/x");
   }),
 );
 

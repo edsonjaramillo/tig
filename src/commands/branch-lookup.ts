@@ -1,4 +1,4 @@
-import { Console, Effect } from "effect";
+import { Console, Effect, Result } from "effect";
 
 import { Git } from "../services/git";
 import { CommandError } from "./failure";
@@ -7,17 +7,16 @@ import { CommandError } from "./failure";
 export const isOnOrigin = (ref: string): boolean =>
   /^(?:(?:refs\/)?remotes\/)?origin(?:\/|$)/.test(ref);
 
+const fetchFailed = (error: { readonly message: string }, lastKnown: string) =>
+  CommandError.make({
+    message: `can't fetch from origin: ${error.message}; use --no-fetch to start from ${lastKnown}`,
+  });
+
 /** Fetches from origin; `lastKnown` is what `--no-fetch` would use instead. */
 export const fetchOrigin = Effect.fnUntraced(function* (dir: string, lastKnown: string) {
   const git = yield* Git;
   yield* Console.error("fetching origin");
-  yield* git.fetch(dir).pipe(
-    Effect.mapError((error) =>
-      CommandError.make({
-        message: `can't fetch from origin: ${error.message}; use --no-fetch to start from ${lastKnown}`,
-      }),
-    ),
-  );
+  yield* git.fetch(dir).pipe(Effect.mapError((error) => fetchFailed(error, lastKnown)));
 });
 
 /** Fetches from origin before creating a branch at `from`, or at the default branch. */
@@ -116,6 +115,11 @@ export const isDeletedOnOrigin = Effect.fnUntraced(function* (
   return canFetch && !(yield* (yield* Git).originHasBranch(dir, branch));
 });
 
+const skippedByClone = (branch: string) =>
+  CommandError.make({
+    message: `${branch} exists on origin, but this clone doesn't fetch it; run \`git remote set-branches --add origin ${branch}\` first`,
+  });
+
 /** Looks among the branches last fetched, but fails if origin has one that this clone skips. */
 export const findOriginBranch = Effect.fnUntraced(function* (
   dir: string,
@@ -124,9 +128,38 @@ export const findOriginBranch = Effect.fnUntraced(function* (
 ) {
   const commit = yield* findBranch(dir, "refs/remotes/origin/", branch);
   if (commit === undefined && canFetch && (yield* (yield* Git).isUnfetchedBranch(dir, branch))) {
-    return yield* CommandError.make({
-      message: `${branch} exists on origin, but this clone doesn't fetch it; run \`git remote set-branches --add origin ${branch}\` first`,
-    });
+    return yield* skippedByClone(branch);
   }
   return commit;
+});
+
+/**
+ * Fetches just one branch of origin and returns its commit. If origin doesn't have it, fetches
+ * everything, so that similar names can be suggested, and returns `undefined`.
+ */
+export const fetchOriginBranch = Effect.fnUntraced(function* (dir: string, branch: string) {
+  const git = yield* Git;
+  yield* Console.error("fetching origin");
+  const fetched = yield* Effect.result(git.fetchBranch(dir, branch));
+  const known = yield* findOriginBranch(dir, branch, false);
+  if (Result.isSuccess(fetched)) {
+    return known ?? (yield* skippedByClone(branch));
+  }
+  const lastKnown =
+    known === undefined ? "what was last fetched" : `the last known origin/${branch}`;
+  // Git exits with the same code for a missing branch as for a network problem.
+  const exists = yield* git
+    .originHasBranch(dir, branch)
+    .pipe(Effect.mapError(() => fetchFailed(fetched.failure, lastKnown)));
+  if (!exists && known !== undefined) {
+    return yield* CommandError.make({
+      message: `${branch} was deleted on origin; use --no-fetch to start from ${lastKnown}`,
+    });
+  }
+  // If it does exist, a deleted branch may be in the way, such as `feat` for `feat/x`. With
+  // fetch.prune, only fetching everything removes that.
+  yield* git
+    .fetch(dir)
+    .pipe(Effect.mapError((error) => fetchFailed(exists ? fetched.failure : error, lastKnown)));
+  return yield* findOriginBranch(dir, branch, exists);
 });
