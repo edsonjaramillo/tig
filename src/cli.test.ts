@@ -127,6 +127,8 @@ it.each([
     ["worktree", "remove", "-nf", "--delete-branch", "."],
     { target: ".", force: true, deleteBranch: true, dryRun: true },
   ],
+  [["worktree", "list"], { command: "worktree list", json: false }],
+  [["worktree", "path", "x"], { command: "worktree path", branch: "x" }],
   [["keep", "status"], { command: "keep status", names: [], fetch: false, all: false, jobs: 8 }],
   [["keep", "run", "--", "ls"], { command: "keep run", jobs: 4 }],
 ])("parses %j", async (args, value) => {
@@ -162,6 +164,9 @@ it.each([
   [["branch", "list", "a"]],
   [["worktree", "add"]],
   [["worktree", "add", "a", "b", "c"]],
+  [["worktree", "list", "a"]],
+  [["worktree", "path"]],
+  [["worktree", "path", "a", "b"]],
   [["worktree", "remove"]],
   [["worktree", "remove", "a", "b"]],
   [["bogus"]],

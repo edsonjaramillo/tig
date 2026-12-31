@@ -15,6 +15,8 @@ import type { Problem } from "./branch-checks";
 import { AlreadyReported, CommandError } from "./failure";
 import { loadOriginState } from "./repo-state";
 import type { OriginState } from "./repo-state";
+import { listWorktrees, realPath } from "./worktree-lookup";
+import type { Worktrees } from "./worktree-lookup";
 
 interface Options {
   /** A branch, or the root of a worktree; `.` is the current one, from anywhere inside it. */
@@ -32,42 +34,6 @@ const listFiles = (files: ReadonlyArray<string>, max: number): string => {
   return `${files.slice(0, max).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 };
 
-/** Resolves symlinks, also in the path to something that doesn't exist. */
-const realPath = Effect.fnUntraced(function* (absolute: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const missing: Array<string> = [];
-  let current = absolute;
-  while (true) {
-    const found = yield* fs.realPath(current).pipe(Effect.orElseSucceed(() => undefined));
-    if (found !== undefined) {
-      return path.join(found, ...missing);
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      return absolute;
-    }
-    missing.unshift(path.basename(current));
-    current = parent;
-  }
-});
-
-/** Every worktree of the repo, with its real path, and the main one apart. */
-const listWorktrees = Effect.fnUntraced(function* (dir: string) {
-  const git = yield* Git;
-  const worktrees = yield* git.worktrees(dir);
-  const [first, ...rest] = worktrees;
-  const isLinked = yield* git.isLinkedWorktree(dir);
-  const main = yield* git.mainWorktree(dir, { worktrees, isLinked });
-  const linked = yield* Effect.forEach(
-    rest,
-    (worktree) => realPath(worktree.path).pipe(Effect.map((real) => ({ ...worktree, real }))),
-    { concurrency: 1 },
-  );
-  return { main: { path: main, real: yield* realPath(main), branch: first?.branch }, linked };
-});
-
-type Worktrees = Effect.Success<ReturnType<typeof listWorktrees>>;
 type Linked = Worktrees["linked"][number];
 
 /** Finds the linked worktree that `target` stands for. */
@@ -100,7 +66,7 @@ const findTarget = Effect.fnUntraced(function* (
   }
   if (matches.length === 0) {
     return yield* CommandError.make({
-      message: `no worktree has a branch ${target} checked out or is at ${tildePath({ path: directory, home })}; see \`git worktree list\``,
+      message: `no worktree has a branch ${target} checked out or is at ${tildePath({ path: directory, home })}; see \`twig worktree list\``,
     });
   }
   const [match] = found;

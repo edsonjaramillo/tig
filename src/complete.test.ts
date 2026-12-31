@@ -8,6 +8,7 @@ import { formatMessage } from "@optique/core/message";
 import { Effect, Layer } from "effect";
 
 import {
+  completeCheckedOut,
   completeDeletableBranches,
   completeLinkedWorktrees,
   completeOwnRepos,
@@ -15,6 +16,7 @@ import {
   completeRepos,
   completeSwitchTargets,
   completeWorktreeTargets,
+  suggestCheckedOut,
   suggestDeletableBranches,
   suggestLinkedWorktrees,
   suggestRefs,
@@ -247,6 +249,25 @@ it.effect("completes linked worktrees by branch, or by path without one", () =>
   }).pipe(Effect.provide(GitTest)),
 );
 
+it.effect("completes the branches that are checked out, also in the main worktree", () =>
+  Effect.gen(function* () {
+    const dir = cloneWithRefs();
+    const linked = join(sandbox.root, "linked");
+    git(dir, "worktree", "add", "-q", linked, "mine");
+    git(dir, "worktree", "add", "-q", "--detach", join(sandbox.root, "detached"));
+    const words = ["worktree", "path"];
+    const all = yield* completeCheckedOut({ dir, prefix: "", words });
+    expect(all.map(({ text, description }) => [text, formatMessage(description)])).toEqual([
+      ["main", dir],
+      ["mine", linked],
+    ]);
+    const matching = yield* completeCheckedOut({ dir, prefix: "mi", words });
+    expect(matching.map(({ text }) => text)).toEqual(["mine"]);
+    const none = yield* completeCheckedOut({ dir, prefix: "", words: [...words, "--config"] });
+    expect(none).toEqual([]);
+  }).pipe(Effect.provide(GitTest)),
+);
+
 it("suggests no branches or refs outside a repo", async () => {
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(sandbox.root);
   expect(await suggestRefs("")).toEqual([]);
@@ -254,5 +275,6 @@ it("suggests no branches or refs outside a repo", async () => {
   expect(await suggestDeletableBranches("")).toEqual([]);
   expect(await suggestWorktreeTargets("")).toEqual([]);
   expect(await suggestLinkedWorktrees("")).toEqual([]);
+  expect(await suggestCheckedOut("")).toEqual([]);
   cwd.mockRestore();
 });
