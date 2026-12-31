@@ -76,21 +76,26 @@ export const defaultBranchOf = Effect.fnUntraced(function* (repo: KeptRepo) {
 /** Fetches, and reports what changed about the remote's default branch. */
 export const refreshCheckout = Effect.fnUntraced(function* ({ destination, branch }: KeptRepo) {
   const git = yield* Git;
-  // Read first: fetching updates it too if remote.origin.followRemoteHEAD is "always".
-  const before = yield* git.originHead(destination);
-  yield* git.fetch(destination);
   if (branch !== undefined) {
+    yield* git.fetch(destination);
     return [];
   }
-  // The remote may have no default branch, e.g. when it is empty, so this isn't fatal.
-  const problem = yield* git.refreshOriginHead(destination).pipe(
-    Effect.as(undefined),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-  if (problem !== undefined) {
-    return [`can't refresh the default branch: ${problem}`];
+  // Read first, because fetching can update it too.
+  const before = yield* git.originHead(destination);
+  const isRefreshed = yield* git.fetchWithHead(destination);
+  let after = yield* git.originHead(destination);
+  // If it's still unknown, asking for it explains why.
+  if (!isRefreshed || after === undefined) {
+    // The remote may have no default branch, e.g. when it is empty, so this isn't fatal.
+    const problem = yield* git.refreshOriginHead(destination).pipe(
+      Effect.as(undefined),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
+    if (problem !== undefined) {
+      return [`can't refresh the default branch: ${problem}`];
+    }
+    after = yield* git.originHead(destination);
   }
-  const after = yield* git.originHead(destination);
   return before !== undefined && after !== undefined && before !== after
     ? [`default branch renamed: ${before} -> ${after}`]
     : [];

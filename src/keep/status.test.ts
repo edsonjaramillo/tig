@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
@@ -214,6 +214,53 @@ describe("repoStatus", () => {
       git(dir, "config", "remote.origin.followRemoteHEAD", "always");
       git(remote.bare, "branch", "-m", "main", "trunk");
       yield* expectStatus(repo, true)({ warnings: ["default branch renamed: main -> trunk"] });
+    }),
+  );
+
+  it.effect("contacts origin once to refresh a normal clone", () =>
+    Effect.gen(function* () {
+      const { repo, dir } = setup();
+      const log = join(sandbox.root, "contacts");
+      git(dir, "config", "remote.origin.uploadpack", `echo x >>'${log}'; git-upload-pack`);
+      yield* expectStatus(repo, true)({ fetchError: undefined, warnings: [] });
+      expect(readFileSync(log, "utf8")).toBe("x\n");
+    }),
+  );
+
+  it.effect("asks for the default branch separately if git is too old", () =>
+    Effect.gen(function* () {
+      const { remote, repo, dir } = setup();
+      const log = join(sandbox.root, "contacts");
+      git(dir, "config", "remote.origin.uploadpack", `echo x >>'${log}'; git-upload-pack`);
+      git(remote.bare, "branch", "-m", "main", "trunk");
+      const bin = join(sandbox.root, "bin");
+      mkdirSync(bin);
+      const path = process.env["PATH"] ?? "";
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/sh\nif [ "$3" = --version ]; then echo 'git version 2.47.0'; exit; fi\nPATH='${path}' exec git "$@"\n`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", `${bin}:${path}`);
+      yield* expectStatus(repo, true)({ warnings: ["default branch renamed: main -> trunk"] });
+      expect(readFileSync(log, "utf8")).toBe("x\nx\n");
+    }),
+  );
+
+  it.effect("warns if a single-branch clone skips the new default branch", () =>
+    Effect.gen(function* () {
+      const { remote, repo, dir } = setup();
+      rmSync(dir, { recursive: true });
+      git(sandbox.root, "clone", "-q", "--single-branch", remote.url, dir);
+      git(remote.bare, "branch", "trunk", "main");
+      git(remote.bare, "symbolic-ref", "HEAD", "refs/heads/trunk");
+      yield* expectStatus(
+        repo,
+        true,
+      )({
+        fetchError: undefined,
+        warnings: [expect.stringContaining("can't refresh the default branch: git remote:")],
+      });
     }),
   );
 
