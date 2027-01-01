@@ -5,6 +5,7 @@ import { applyRepo } from "../keep/apply";
 import type { Report } from "../keep/apply";
 import type { HookKind, Operation } from "../keep/plan";
 import type { KeptRepo } from "../keep/resolve";
+import { makeColors, styleTable } from "../output/color";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { makeProgress } from "../output/progress";
@@ -93,10 +94,16 @@ const printResults = Effect.fnUntraced(function* (
     }
   }
 
+  const colors = makeColors({ stream: process.stdout, env: process.env });
   if (rows.length > 0) {
-    yield* Console.log(formatTable([["REPO", "RESULT", "NOTE"], ...rows]));
+    yield* Console.log(
+      formatTable({
+        rows: [["REPO", "RESULT", "NOTE"], ...rows],
+        style: styleTable({ colors, stateColumns: [1] }),
+      }),
+    );
   }
-  yield* Console.log(formatSummary(counts));
+  yield* Console.log(formatSummary({ counts, colors }));
 });
 
 /** Runs `keep clone`, `keep pull`, `keep sync` or `keep hooks`. */

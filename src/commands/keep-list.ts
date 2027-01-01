@@ -2,6 +2,7 @@ import { Console, Effect } from "effect";
 
 import { envVar } from "../config/path";
 import type { KeptRepo } from "../keep/resolve";
+import { makeColors, styleTable } from "../output/color";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { formatTable } from "../output/table";
@@ -37,15 +38,21 @@ export const keepList = Effect.fnUntraced(function* (options: {
   }
   const home = yield* envVar("HOME");
   yield* Console.log(
-    formatTable([
-      ["REPO", "URL", "DESTINATION", "BRANCH", "HOOKS"],
-      ...repos.map((repo) => [
-        nameOf(repo),
-        repo.cloneUrl,
-        tildePath({ path: repo.destination, home }),
-        repo.branch ?? "(remote HEAD)",
-        describeHooks(repo),
-      ]),
-    ]),
+    formatTable({
+      rows: [
+        ["REPO", "URL", "DESTINATION", "BRANCH", "HOOKS"],
+        ...repos.map((repo) => [
+          nameOf(repo),
+          repo.cloneUrl,
+          tildePath({ path: repo.destination, home }),
+          repo.branch ?? "(remote HEAD)",
+          describeHooks(repo),
+        ]),
+      ],
+      style: styleTable({
+        colors: makeColors({ stream: process.stdout, env: process.env }),
+        stateColumns: [],
+      }),
+    }),
   );
 });
