@@ -8,23 +8,26 @@ import { CommandError } from "./failure";
 export const isOnOrigin = (ref: string): boolean =>
   /^(?:(?:refs\/)?remotes\/)?origin(?:\/|$)/.test(ref);
 
-const fetchFailed = (error: { readonly message: string }, lastKnown: string) =>
+const fetchFailed = (error: { readonly message: string }, alternative: string) =>
   CommandError.make({
-    message: `can't fetch from origin: ${error.message}; use --no-fetch to start from ${lastKnown}`,
+    message: `can't fetch from origin: ${error.message}; use --no-fetch to ${alternative}`,
   });
 
-/** Fetches from origin; `lastKnown` is what `--no-fetch` would use instead. */
-export const fetchOrigin = Effect.fnUntraced(function* (dir: string, lastKnown: string) {
+/** Fetches from origin; `alternative` is what `--no-fetch` would do instead. */
+export const fetchOrigin = Effect.fnUntraced(function* (dir: string, alternative: string) {
   const git = yield* Git;
   yield* Console.error("fetching origin");
-  yield* git.fetch(dir).pipe(Effect.mapError((error) => fetchFailed(error, lastKnown)));
+  yield* git.fetch(dir).pipe(Effect.mapError((error) => fetchFailed(error, alternative)));
 });
 
 /** Fetches from origin before creating a branch at `from`, or at the default branch. */
 export const fetchStart = Effect.fnUntraced(function* (dir: string, from: string | undefined) {
   const head = yield* (yield* Git).originHead(dir);
   const start = from ?? (head === undefined ? "" : `origin/${head}`);
-  yield* fetchOrigin(dir, isOnOrigin(start) ? `the last known ${start}` : "what was last fetched");
+  yield* fetchOrigin(
+    dir,
+    `start from ${isOnOrigin(start) ? `the last known ${start}` : "what was last fetched"}`,
+  );
 });
 
 export const requireBranchName = Effect.fnUntraced(function* (dir: string, name: string) {
@@ -48,8 +51,14 @@ export const requireCommit = Effect.fnUntraced(function* (dir: string, ref: stri
   return yield* CommandError.make({ message: `can't find a commit named ${ref}${hint}` });
 });
 
-/** Finds the default branch of origin, asking origin only if that was never recorded. */
-const defaultStart = Effect.fnUntraced(function* (dir: string, canFetch: boolean) {
+/**
+ * Finds the default branch of origin, asking origin only if that was never recorded. `hasFrom` is
+ * whether the user could pass --from instead.
+ */
+export const findDefaultBranch = Effect.fnUntraced(function* (
+  dir: string,
+  { canFetch, hasFrom }: { readonly canFetch: boolean; readonly hasFrom: boolean },
+) {
   const git = yield* Git;
   let head = yield* git.originHead(dir);
   if (head === undefined && canFetch) {
@@ -59,14 +68,14 @@ const defaultStart = Effect.fnUntraced(function* (dir: string, canFetch: boolean
   }
   if (head === undefined) {
     return yield* CommandError.make({
-      message: "the default branch of origin is unknown; pass a starting point with --from",
+      message: `the default branch of origin is unknown; ${hasFrom ? "pass a starting point with --from" : "run `git remote set-head origin --auto` first"}`,
     });
   }
   const startPoint = `refs/remotes/origin/${head}`;
   const commit = yield* git.resolveCommit(dir, startPoint);
   if (commit === undefined) {
     return yield* CommandError.make({
-      message: `origin/${head}, the last known default branch, doesn't exist; run \`git remote set-head origin --auto\`, or pass --from`,
+      message: `origin/${head}, the last known default branch, doesn't exist; run \`git remote set-head origin --auto\`${hasFrom ? ", or pass --from" : " first"}`,
     });
   }
   return { startPoint, commit, shown: `origin/${head}` };
@@ -79,7 +88,7 @@ export const resolveStart = Effect.fnUntraced(function* (
   canFetch: boolean,
 ) {
   if (from === undefined) {
-    return yield* defaultStart(dir, canFetch);
+    return yield* findDefaultBranch(dir, { canFetch, hasFrom: true });
   }
   const commit = yield* requireCommit(dir, from);
   return { startPoint: commit, commit, shown: from };
@@ -153,21 +162,20 @@ export const fetchOriginBranch = Effect.fnUntraced(function* (dir: string, branc
   if (Result.isSuccess(fetched)) {
     return known ?? (yield* skippedByClone(branch));
   }
-  const lastKnown =
-    known === undefined ? "what was last fetched" : `the last known origin/${branch}`;
+  const alternative = `start from ${known === undefined ? "what was last fetched" : `the last known origin/${branch}`}`;
   // Git exits with the same code for a missing branch as for a network problem.
   const exists = yield* git
     .originHasBranch(dir, branch)
-    .pipe(Effect.mapError(() => fetchFailed(fetched.failure, lastKnown)));
+    .pipe(Effect.mapError(() => fetchFailed(fetched.failure, alternative)));
   if (!exists && known !== undefined) {
     return yield* CommandError.make({
-      message: `${branch} was deleted on origin; use --no-fetch to start from ${lastKnown}`,
+      message: `${branch} was deleted on origin; use --no-fetch to ${alternative}`,
     });
   }
   // If it does exist, a deleted branch may be in the way, such as `feat` for `feat/x`. With
   // fetch.prune, only fetching everything removes that.
   yield* git
     .fetch(dir)
-    .pipe(Effect.mapError((error) => fetchFailed(exists ? fetched.failure : error, lastKnown)));
+    .pipe(Effect.mapError((error) => fetchFailed(exists ? fetched.failure : error, alternative)));
   return yield* findOriginBranch(dir, branch, exists);
 });

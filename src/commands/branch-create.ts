@@ -53,7 +53,7 @@ export const branchCreate = Effect.fnUntraced(function* (options: Options) {
   if (!noSwitch) {
     // Fails in a bare repo.
     yield* git.topLevel(dir);
-    yield* requireNoOperation(dir);
+    yield* requireNoOperation(dir, "switch");
   }
 
   const hasOrigin = (yield* git.originUrls(dir)).length > 0;

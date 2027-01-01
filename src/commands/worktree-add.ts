@@ -47,7 +47,10 @@ const directoryName = ({ target, detach }: Options): string =>
 const planDetached = Effect.fnUntraced(function* (dir: string, ref: string, canFetch: boolean) {
   const git = yield* Git;
   if (canFetch && (isOnOrigin(ref) || (yield* git.resolveCommit(dir, ref)) === undefined)) {
-    yield* fetchOrigin(dir, isOnOrigin(ref) ? `the last known ${ref}` : "what was last fetched");
+    yield* fetchOrigin(
+      dir,
+      `start from ${isOnOrigin(ref) ? `the last known ${ref}` : "what was last fetched"}`,
+    );
   }
   const commit = yield* requireCommit(dir, ref);
   return {

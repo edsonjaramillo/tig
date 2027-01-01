@@ -19,15 +19,18 @@ const OPERATIONS = [
   ["BISECT_LOG", "bisect", "git bisect reset"],
 ] as const;
 
-/** Fails during an unfinished rebase, merge or bisect. */
-export const requireNoOperation = Effect.fnUntraced(function* (dir: string) {
+/** Fails during an unfinished rebase, merge or bisect, saying that it can't do `verb` then. */
+export const requireNoOperation = Effect.fnUntraced(function* (
+  dir: string,
+  verb: "switch" | "sync",
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const gitDir = yield* (yield* Git).gitDir(dir);
   for (const [file, name, abort] of OPERATIONS) {
     if (yield* fs.exists(path.join(gitDir, file))) {
       return yield* CommandError.make({
-        message: `can't switch during an unfinished ${name}; finish it, or run \`${abort}\` first`,
+        message: `can't ${verb} during an unfinished ${name}; finish it, or run \`${abort}\` first`,
       });
     }
   }

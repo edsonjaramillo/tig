@@ -86,6 +86,11 @@ it.each([
   ],
   [["branch", "switch", "-"], { command: "branch switch", target: "-", noFetch: false }],
   [["branch", "switch", "-n", "-", "--no-fetch"], { target: "-", noFetch: true, dryRun: true }],
+  [["branch", "sync"], { command: "branch sync", base: false, noFetch: false, dryRun: false }],
+  [
+    ["branch", "sync", "-n", "--base", "--no-fetch"],
+    { command: "branch sync", base: true, noFetch: true, dryRun: true },
+  ],
   [
     ["branch", "delete", "a", "-nf", "b"],
     { command: "branch delete", merged: false, branches: ["a", "b"], force: true, dryRun: true },
@@ -157,6 +162,7 @@ it.each([
   [["branch", "create", "a", "b"]],
   [["branch", "switch"]],
   [["branch", "switch", "a", "b"]],
+  [["branch", "sync", "a"]],
   [["branch", "delete"]],
   [["branch", "delete", "-n"]],
   [["branch", "delete", "--force"]],
