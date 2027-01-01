@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
@@ -396,6 +396,61 @@ it.effect("skips merged branches that are in use", () =>
     git(proj, "switch", "-q", "current");
     yield* removeMerged(proj);
     expect(branches(proj)).toEqual(["bisecting", "current", "linked", "main", "rebasing"]);
+  }),
+);
+
+it.effect("keeps a branch that gets new commits after the check", () =>
+  Effect.gen(function* () {
+    const { root } = sandbox;
+    const { proj } = cloneProject(root);
+    git(proj, "branch", "a");
+    git(proj, "branch", "b");
+    const unmerged = addBranch(proj, "unmerged");
+    commitFile({ dir: proj, file: "more" });
+    git(proj, "push", "-q", "origin", "main");
+    // Moves b while a is being deleted.
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    const path = process.env["PATH"] ?? "";
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nPATH='${path}'\ncase "$*" in *" -D -- a") git -C '${proj}' branch -q -f b unmerged ;; esac\nexec git "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${path}`);
+    const error = yield* Effect.flip(removeMerged(proj));
+    expect(error._tag).toBe("AlreadyReported");
+    expect(branches(proj)).toEqual(["b", "main", "unmerged"]);
+    expect(git(proj, "rev-parse", "b")).toBe(unmerged);
+    const progress = yield* TestConsole.errorLines;
+    expect(progress.at(-1)).toBe("can't delete branch b: it changed in the meantime; try again");
+  }),
+);
+
+it.effect("goes on if git refuses a branch, past a broken worktree and an alias", () =>
+  Effect.gen(function* () {
+    const { root } = sandbox;
+    const { proj } = cloneProject(root);
+    for (const branch of ["a", "busy", "z"]) {
+      git(proj, "branch", branch);
+    }
+    git(proj, "symbolic-ref", "refs/heads/master", "refs/heads/main");
+    const [busy, broken] = [join(root, "busy"), join(root, "broken")];
+    git(proj, "worktree", "add", "-q", "--lock", busy, "busy");
+    git(busy, "bisect", "start");
+    git(busy, "switch", "-q", "--detach");
+    git(proj, "worktree", "add", "-q", "--detach", broken);
+    commitFile({ dir: proj, file: "more" });
+    git(proj, "push", "-q", "origin", "main");
+    git(proj, "reset", "-q", "--hard", "HEAD~1");
+    // Its bisect can't be seen from outside git anymore.
+    rmSync(busy, { recursive: true });
+    writeFileSync(join(broken, ".git"), "gitdir: /nowhere");
+    const error = yield* Effect.flip(removeMerged(proj));
+    expect(error._tag).toBe("AlreadyReported");
+    expect(branches(proj)).toEqual(["busy", "main", "master"]);
+    const progress = yield* TestConsole.errorLines;
+    expect(progress.join("\n")).toContain("can't delete branch busy: git branch: ");
   }),
 );
 

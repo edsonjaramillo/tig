@@ -3,6 +3,7 @@ import { Effect, FileSystem, Path } from "effect";
 import { envVar } from "../config/path";
 import { tildePath } from "../output/path";
 import { Git } from "../services/git";
+import { isUsing } from "./branch-checks";
 import { requireBranchName } from "./branch-lookup";
 import { CommandError } from "./failure";
 
@@ -62,6 +63,15 @@ export const requireWorktreeOf = Effect.fnUntraced(function* (dir: string, branc
   const found = [main, ...linked].find((worktree) => worktree.branch === branch);
   if (found === undefined) {
     yield* requireBranchName(dir, branch);
+    const [busy] = yield* Effect.filter([main, ...linked], (worktree) =>
+      isUsing(worktree, branch).pipe(Effect.orElseSucceed(() => false)),
+    );
+    if (busy !== undefined) {
+      const shown = tildePath({ path: busy.path, home: yield* envVar("HOME") });
+      return yield* CommandError.make({
+        message: `${branch} is in use by an unfinished rebase or bisect at ${shown}`,
+      });
+    }
     return yield* CommandError.make({
       message: `no worktree has ${branch} checked out; add one with: twig worktree add ${branch}`,
     });
