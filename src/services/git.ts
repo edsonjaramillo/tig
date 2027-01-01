@@ -60,6 +60,14 @@ interface Ref {
   readonly upstream: string | undefined;
 }
 
+/** What a branch is configured to track, which may not exist. */
+export interface Upstream {
+  /** The name of a remote, its URL, or `.` for this repo. */
+  readonly remote: string;
+  /** The full name of the ref there, e.g. `refs/heads/main`. */
+  readonly ref: string;
+}
+
 /** Where git keeps local branches, and those of origin. */
 export type BranchPrefix = "refs/heads/" | "refs/remotes/origin/";
 
@@ -97,17 +105,20 @@ const BASE_ENV = {
   ...UNSET_GIT_ENV,
 };
 
-/** Makes the commits that `isMerged` writes the same every time, so they don't pile up. */
-const SQUASH_ENV = {
+/** Makes temporary commits the same every time, so they don't pile up. */
+const TEMPORARY_COMMIT_ENV = {
   GIT_AUTHOR_NAME: "twig",
   GIT_AUTHOR_EMAIL: "twig",
   GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
   GIT_COMMITTER_NAME: "twig",
   GIT_COMMITTER_EMAIL: "twig",
   GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
-  // In a partial clone, fail instead of downloading what is missing.
-  GIT_NO_LAZY_FETCH: "1",
 };
+
+/** In a partial clone, fail instead of downloading what is missing. */
+const OFFLINE_ENV = { GIT_NO_LAZY_FETCH: "1" };
+
+const SQUASH_ENV = { ...TEMPORARY_COMMIT_ENV, ...OFFLINE_ENV };
 
 /** Shows the latest line of git's progress. */
 type OnProgress = (line: string) => Effect.Effect<void>;
@@ -175,6 +186,52 @@ export class Git extends Context.Service<
      * anything if that needs a merge or would overwrite local changes.
      */
     fastForward(dir: string, branch: string): Effect.Effect<void, GitError>;
+    /** What a local branch tracks, or `undefined` if nothing. */
+    upstreamOf(dir: string, branch: string): Effect.Effect<Upstream | undefined, GitError>;
+    /**
+     * Merges two commits without touching refs, the index or files. Returns the resulting tree, and
+     * what conflicts, if anything: files, or else git's explanations. Needs Git 2.38.
+     */
+    previewMerge(
+      dir: string,
+      options: {
+        readonly onto: string;
+        readonly commit: string;
+        /** The commit to read .gitattributes from instead of the files. Needs Git 2.41. */
+        readonly attributesFrom: string | undefined;
+        /** Whether to fail if a partial clone has to download something for this. */
+        readonly offline: boolean;
+      },
+    ): Effect.Effect<
+      { readonly tree: string; readonly conflicts: ReadonlyArray<string> | undefined },
+      GitError
+    >;
+    /** Writes a commit that no ref leads to, for comparing with. Returns its hash. */
+    temporaryCommit(
+      dir: string,
+      options: { readonly tree: string; readonly parents: ReadonlyArray<string> },
+    ): Effect.Effect<string, GitError>;
+    /**
+     * Merges `commit` into the current branch, keeping local changes: as a fast-forward, or with a
+     * merge commit if there is a `message`. If it fails, it doesn't leave an unfinished merge.
+     */
+    merge(
+      dir: string,
+      options: {
+        readonly branch: string;
+        readonly commit: string;
+        readonly message: string | undefined;
+      },
+    ): Effect.Effect<void, GitError>;
+    /** Whether the index differs from HEAD. */
+    hasStaged(dir: string): Effect.Effect<boolean, GitError>;
+    /** The files that differ between two commits, relative to the root. `offline` as above. */
+    incomingFiles(
+      dir: string,
+      options: { readonly from: string; readonly to: string; readonly offline: boolean },
+    ): Effect.Effect<ReadonlyArray<{ readonly file: string; readonly isNew: boolean }>, GitError>;
+    /** Every changed or untracked file, relative to the root. */
+    changedFiles(dir: string): Effect.Effect<ReadonlyArray<string>, GitError>;
     /** Whether HEAD has any commits. */
     hasCommits(dir: string): Effect.Effect<boolean, GitError>;
     /** Adds origin, which must not exist. */
@@ -248,8 +305,16 @@ export class Git extends Context.Service<
      * anything if that would overwrite local changes, untracked files or ignored ones.
      */
     switchBranch(dir: string, start: BranchStart): Effect.Effect<void, GitError>;
-    /** Fails like `switchBranch` if local changes are in the way of `commit`; may name only one. */
-    checkSwitch(dir: string, commit: string): Effect.Effect<void, GitError>;
+    /**
+     * Fails like `switchBranch` if local changes are in the way of `commit`; may name only one, and
+     * doesn't notice ignored files. `what` they are in the way of is "switching" by default. With
+     * `offline`, fails if a partial clone has to download something for this.
+     */
+    checkSwitch(
+      dir: string,
+      commit: string,
+      options?: { readonly what?: string; readonly offline?: boolean },
+    ): Effect.Effect<void, GitError>;
     /**
      * The branch checked out before the current one, even if it's deleted by now, or a hash if HEAD
      * was detached. `undefined` if there was none.
@@ -294,6 +359,38 @@ export const canFollowRemoteHead = (version: string): boolean => {
 /** The git command that `args` run, for messages. */
 const labelOf = (args: ReadonlyArray<string>): string =>
   `git ${(args[0] === "-c" ? args[2] : args[0]) ?? ""}`;
+
+const exitError = (
+  args: ReadonlyArray<string>,
+  { stderr, exitCode }: { readonly stderr: string; readonly exitCode: number },
+) =>
+  GitError.make({
+    message: `${labelOf(args)}: ${stderr || `exited with code ${exitCode}`}`,
+    exitCode,
+  });
+
+/** Explains a failure caused by `OFFLINE_ENV`. */
+const explainOffline = (error: GitError): GitError =>
+  /lazy fetching disabled|promisor remote/.test(error.message)
+    ? GitError.make({
+        message:
+          "can't check this without the network, because this partial clone doesn't have all the files",
+        exitCode: error.exitCode,
+      })
+    : error;
+
+/** Reads what `git merge-tree -z --name-only` prints after the tree if there are conflicts. */
+const parseConflicts = (fields: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const end = fields.indexOf("");
+  const files = end === -1 ? fields : fields.slice(0, end);
+  if (files.length > 0) {
+    return files;
+  }
+  // Some conflicts are about no file in particular. Each message follows its type, such as
+  // "CONFLICT (contents)", or "Auto-merging" for those that don't matter.
+  const messages = fields.filter((_, index) => fields[index - 1]?.startsWith("CONFLICT") === true);
+  return messages.length > 0 ? messages.map((text) => text.trim()) : ["unknown files"];
+};
 
 const worktreeArgs = (destination: string, start: WorktreeStart): ReadonlyArray<string> => {
   switch (start.kind) {
@@ -371,7 +468,8 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const run = Effect.fnUntraced(function* (
+    /** Runs git to completion, whatever its exit code. */
+    const exec = Effect.fnUntraced(function* (
       dir: string,
       args: ReadonlyArray<string>,
       env: Readonly<Record<string, string | undefined>> = {},
@@ -413,13 +511,12 @@ export const layer = Layer.effect(
             }),
           ),
         );
-      if (exitCode !== 0) {
-        return yield* GitError.make({
-          message: `${label}: ${stderr.trim() || `exited with code ${exitCode}`}`,
-          exitCode,
-        });
-      }
-      return stdout.trimEnd();
+      return { stdout: stdout.trimEnd(), stderr: stderr.trim(), exitCode };
+    });
+
+    const run = Effect.fnUntraced(function* (...parameters: Parameters<typeof exec>) {
+      const result = yield* exec(...parameters);
+      return result.exitCode === 0 ? result.stdout : yield* exitError(parameters[1], result);
     });
 
     /** For queries where git exits 1 to say "not set". */
@@ -722,6 +819,148 @@ export const layer = Layer.effect(
           Effect.uninterruptible,
           Effect.mapError(explainConflict("incoming commits")),
         ),
+      upstreamOf: Effect.fnUntraced(function* (dir, branch) {
+        // Not %(upstream), which is empty for a branch that the clone doesn't fetch.
+        const [remote, ref] = yield* Effect.all(
+          [
+            query(dir, ["config", "--get", `branch.${branch}.remote`]),
+            query(dir, ["config", "--get", `branch.${branch}.merge`]),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return remote === undefined || ref === undefined ? undefined : { remote, ref };
+      }),
+      previewMerge: Effect.fnUntraced(function* (dir, { onto, commit, attributesFrom, offline }) {
+        const args = [
+          "merge-tree",
+          "--write-tree",
+          "--name-only",
+          "--messages",
+          "-z",
+          onto,
+          commit,
+        ];
+        const result = yield* exec(
+          dir,
+          [...(attributesFrom === undefined ? [] : [`--attr-source=${attributesFrom}`]), ...args],
+          offline ? OFFLINE_ENV : {},
+        );
+        // Git prints its usage if it doesn't know an option.
+        if (result.exitCode === 129) {
+          return yield* GitError.make({
+            message:
+              attributesFrom === undefined
+                ? "merging needs Git 2.38 or later"
+                : "merging two branches that change .gitattributes needs Git 2.41 or later",
+            exitCode: result.exitCode,
+          });
+        }
+        const [tree = "", ...fields] = result.stdout.split("\0");
+        // It exits 1 if there are conflicts.
+        if (result.exitCode > 1 || tree === "") {
+          return yield* explainOffline(exitError(args, result));
+        }
+        return { tree, conflicts: result.exitCode === 0 ? undefined : parseConflicts(fields) };
+      }),
+      temporaryCommit: (dir, { tree, parents }) =>
+        run(
+          dir,
+          ["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", "temporary"],
+          TEMPORARY_COMMIT_ENV,
+        ),
+      merge: Effect.fnUntraced(function* (dir, { branch, commit, message }) {
+        // The user's environment may set some config this way too.
+        const count = Number((yield* envVar("GIT_CONFIG_COUNT")) ?? 0);
+        const env = {
+          // Could choose another strategy, which the options below wouldn't override. Not with -c,
+          // which can't set this for a branch with an equals sign in its name.
+          GIT_CONFIG_COUNT: String(count + 1),
+          [`GIT_CONFIG_KEY_${count}`]: `branch.${branch}.mergeOptions`,
+          [`GIT_CONFIG_VALUE_${count}`]: "",
+        };
+        const args = [
+          "merge",
+          "--quiet",
+          // Overrides the user's merge.autoStash, which would stash and reapply local changes.
+          "--no-autostash",
+          ...(message === undefined
+            ? ["--ff-only", "--no-overwrite-ignore"]
+            : ["--no-ff", "--no-squash", "--commit", "--no-edit", "-s", "ort", "-m", message]),
+          commit,
+        ];
+        yield* run(dir, args, env).pipe(
+          Effect.mapError(explainConflict("incoming commits")),
+          Effect.catch(
+            Effect.fnUntraced(function* (error) {
+              // Such as when a hook rejects the merge commit.
+              if ((yield* commitOf(dir, "MERGE_HEAD")) !== undefined) {
+                yield* run(dir, ["merge", "--abort"]).pipe(
+                  Effect.mapError((abortError) =>
+                    GitError.make({
+                      message: `${error.message}\nthe merge is unfinished: ${abortError.message}`,
+                      exitCode: abortError.exitCode,
+                    }),
+                  ),
+                );
+              }
+              return yield* GitError.make({
+                // No longer possible after aborting.
+                message: error.message.replace(/\n?Not committing merge; use 'git commit'.*/, ""),
+                exitCode: error.exitCode,
+              });
+            }),
+          ),
+          // Stopping git halfway would leave some files updated and HEAD behind.
+          Effect.uninterruptible,
+        );
+      }),
+      hasStaged: Effect.fnUntraced(function* (dir) {
+        const args = [
+          "diff-index",
+          "--cached",
+          "--quiet",
+          "--ignore-submodules=none",
+          "HEAD",
+          "--",
+        ];
+        const result = yield* exec(dir, args);
+        return result.exitCode > 1 ? yield* exitError(args, result) : result.exitCode === 1;
+      }),
+      incomingFiles: Effect.fnUntraced(function* (dir, { from, to, offline }) {
+        const args = [
+          "diff-tree",
+          "-r",
+          "-z",
+          "--name-status",
+          "--no-renames",
+          // Overrides the user's diff.relative.
+          "--no-relative",
+          from,
+          to,
+        ];
+        const output = yield* run(dir, args, offline ? OFFLINE_ENV : {}).pipe(
+          Effect.mapError(explainOffline),
+        );
+        // Statuses and names alternate.
+        const fields = output.split("\0");
+        return fields.flatMap((file, index) =>
+          index % 2 === 1 ? [{ file, isNew: fields[index - 1] === "A" }] : [],
+        );
+      }),
+      changedFiles: Effect.fnUntraced(function* (dir) {
+        const output = yield* run(dir, [
+          "status",
+          "--porcelain",
+          "-z",
+          // A rename would add an entry without a status.
+          "--no-renames",
+          "--untracked-files=all",
+        ]);
+        return output
+          .split("\0")
+          .filter((entry) => entry !== "")
+          .map((entry) => entry.slice(3));
+      }),
       hasCommits: (dir) => commitOf(dir, "HEAD").pipe(Effect.map((commit) => commit !== undefined)),
       addOrigin: (dir, url) => run(dir, ["remote", "add", "origin", url]).pipe(Effect.asVoid),
       push: Effect.fnUntraced(function* (dir, branch) {
@@ -836,13 +1075,20 @@ export const layer = Layer.effect(
           Effect.uninterruptible,
           Effect.mapError(explainConflict("switching")),
         ),
-      checkSwitch: (dir, commit) =>
+      checkSwitch: (dir, commit, { what = "switching", offline = false } = {}) =>
         // Like `git status`, notice files that were touched but not changed.
         run(dir, ["update-index", "-q", "--refresh"]).pipe(
           Effect.ignore,
-          Effect.andThen(run(dir, ["read-tree", "--dry-run", "-m", "-u", "HEAD", commit])),
+          Effect.andThen(
+            run(
+              dir,
+              ["read-tree", "--dry-run", "-m", "-u", "HEAD", commit],
+              offline ? OFFLINE_ENV : {},
+            ),
+          ),
           Effect.asVoid,
-          Effect.mapError(explainConflict("switching")),
+          Effect.mapError(explainOffline),
+          Effect.mapError(explainConflict(what)),
         ),
       previousBranch: (dir) =>
         run(dir, ["check-ref-format", "--branch", "@{-1}"]).pipe(

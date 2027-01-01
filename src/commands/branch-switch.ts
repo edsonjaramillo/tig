@@ -127,7 +127,7 @@ export const branchSwitch = Effect.fnUntraced(function* (options: Options) {
       message: `${branch} is already checked out at ${tildePath({ path: other.path, home })}${hint}`,
     });
   }
-  yield* requireNoOperation(dir);
+  yield* requireNoOperation(dir, "switch");
   const [busy] = yield* Effect.filter(worktrees, (worktree) =>
     isCurrent ? Effect.succeed(false) : isUsing(worktree, branch),
   );

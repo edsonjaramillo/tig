@@ -409,6 +409,25 @@ twig branch switch -`,
       },
     ),
     command(
+      "sync",
+      object({
+        command: constant("branch sync"),
+        base: option("--base", {
+          description: message`Then merge the default branch of origin too.`,
+        }),
+        noFetch,
+        dryRun,
+      }),
+      {
+        brief: message`Merge what the current branch tracks on origin.`,
+        description: message`Bring the current branch up to date with the one it tracks on origin, by fast-forward or with a merge commit. Keeps uncommitted changes. If there are conflicts or local files in the way, nothing changes. Never pushes.`,
+        footer: message`Examples:${lineBreak()}
+twig branch sync${lineBreak()}
+twig branch sync --base --dry-run`,
+        showUsage: true,
+      },
+    ),
+    command(
       "delete",
       merge(
         // Apart from the two forms, so that it doesn't choose one of them.
@@ -448,7 +467,10 @@ twig branch delete --merged --dry-run`,
       },
     ),
   ),
-  { description: message`List, create, switch and delete branches in place.`, showUsage: false },
+  {
+    description: message`List, create, switch, sync and delete branches in place.`,
+    showUsage: false,
+  },
 );
 
 const checkedOutBranch = argument(

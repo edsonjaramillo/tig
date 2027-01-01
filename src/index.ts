@@ -8,6 +8,7 @@ import { branchCreate } from "./commands/branch-create";
 import { branchDelete, branchDeleteMerged } from "./commands/branch-delete";
 import { branchList } from "./commands/branch-list";
 import { branchSwitch } from "./commands/branch-switch";
+import { branchSync } from "./commands/branch-sync";
 import { configCheck } from "./commands/config-check";
 import { configInit } from "./commands/config-init";
 import { configPath } from "./commands/config-path";
@@ -62,6 +63,8 @@ const execute = Effect.fnUntraced(function* (invocation: Invocation) {
       return yield* branchCreate(invocation);
     case "branch switch":
       return yield* branchSwitch(invocation);
+    case "branch sync":
+      return yield* branchSync(invocation);
     case "branch delete":
       return yield* invocation.merged ? branchDeleteMerged(invocation) : branchDelete(invocation);
     case "branch list":
