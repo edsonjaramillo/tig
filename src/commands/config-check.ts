@@ -2,6 +2,7 @@ import { Console, Effect, Result } from "effect";
 
 import { loadConfig } from "../config/load";
 import { locateConfig } from "../config/path";
+import { makeColors } from "../output/color";
 import { formatSummary } from "../output/summary";
 import { AlreadyReported } from "./failure";
 
@@ -26,7 +27,12 @@ export const configCheck = Effect.fnUntraced(function* (options: {
   }
 
   const valid = files.length - invalid;
-  yield* Console.log(formatSummary({ valid, invalid }));
+  yield* Console.log(
+    formatSummary({
+      counts: { valid, invalid },
+      colors: makeColors({ stream: process.stdout, env: process.env }),
+    }),
+  );
   if (invalid > 0) {
     return yield* AlreadyReported.make();
   }

@@ -1,6 +1,7 @@
 import { Console, Effect, FileSystem, Path } from "effect";
 
 import { envVar } from "../config/path";
+import { makeColors, styleTable } from "../output/color";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { formatTable } from "../output/table";
@@ -74,17 +75,23 @@ export const worktreeList = Effect.fnUntraced(function* (options: { readonly jso
   }
   const home = yield* envVar("HOME");
   yield* Console.log(
-    formatTable([
-      ["  BRANCH", "PATH", "STATE"],
-      ...items.map((item) => [
-        `${item.current ? "*" : " "} ${item.branch ?? (item.bare ? "(bare)" : "(detached)")}`,
-        tildePath({ path: item.path, home }),
-        item.state === "gone"
-          ? item.state
-          : [item.main ? "main" : undefined, item.state, item.locked ? "locked" : undefined]
-              .filter((part) => part !== undefined)
-              .join(", "),
-      ]),
-    ]),
+    formatTable({
+      rows: [
+        ["  BRANCH", "PATH", "STATE"],
+        ...items.map((item) => [
+          `${item.current ? "*" : " "} ${item.branch ?? (item.bare ? "(bare)" : "(detached)")}`,
+          tildePath({ path: item.path, home }),
+          item.state === "gone"
+            ? item.state
+            : [item.main ? "main" : undefined, item.state, item.locked ? "locked" : undefined]
+                .filter((part) => part !== undefined)
+                .join(", "),
+        ]),
+      ],
+      style: styleTable({
+        colors: makeColors({ stream: process.stdout, env: process.env }),
+        stateColumns: [2],
+      }),
+    }),
   );
 });

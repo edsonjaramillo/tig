@@ -1,5 +1,11 @@
-/** Lays out rows in left-aligned columns, two spaces apart. */
-export const formatTable = (rows: ReadonlyArray<ReadonlyArray<string>>): string => {
+/** Lays out rows in left-aligned columns, two spaces apart. `style` may add escape codes. */
+export const formatTable = ({
+  rows,
+  style = (cell) => cell,
+}: {
+  readonly rows: ReadonlyArray<ReadonlyArray<string>>;
+  readonly style?: (cell: string, column: number, row: number) => string;
+}): string => {
   const widths: Array<number> = [];
   for (const row of rows) {
     for (const [column, cell] of row.entries()) {
@@ -7,9 +13,13 @@ export const formatTable = (rows: ReadonlyArray<ReadonlyArray<string>>): string 
     }
   }
   return rows
-    .map((row) =>
+    .map((row, index) =>
       row
-        .map((cell, column) => cell.padEnd(widths[column] ?? 0))
+        // Padded by the plain length, because escape codes take no room.
+        .map((cell, column) => {
+          const padding = " ".repeat((widths[column] ?? 0) - cell.length);
+          return style(cell, column, index) + padding;
+        })
         .join("  ")
         .trimEnd(),
     )

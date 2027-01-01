@@ -3,6 +3,7 @@ import { Console, Effect, Result } from "effect";
 import { envVar } from "../config/path";
 import { isDirty, isOutOfSync, needsAttention, repoStatus } from "../keep/status";
 import type { RepoStatus } from "../keep/status";
+import { makeColors, styleTable } from "../output/color";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { makeProgress } from "../output/progress";
@@ -110,12 +111,16 @@ export const keepStatus = Effect.fnUntraced(function* (options: {
   if (options.json) {
     yield* printJson(items);
   } else {
+    const colors = makeColors({ stream: process.stdout, env: process.env });
     if (rows.length > 0) {
       yield* Console.log(
-        formatTable([["REPO", "DESTINATION", "BRANCH", "WORKTREE", "SYNC", "NOTE"], ...rows]),
+        formatTable({
+          rows: [["REPO", "DESTINATION", "BRANCH", "WORKTREE", "SYNC", "NOTE"], ...rows],
+          style: styleTable({ colors, stateColumns: [3, 4] }),
+        }),
       );
     }
-    yield* Console.log(formatSummary(counts));
+    yield* Console.log(formatSummary({ counts, colors }));
   }
   const hasFetchFailed = results.some(
     ({ result }) => Result.isSuccess(result) && isFetchFailed(result.success),

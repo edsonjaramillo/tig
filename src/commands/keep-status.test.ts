@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { BunServices } from "@effect/platform-bun";
-import { expect, it } from "@effect/vitest";
+import { afterEach, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestConsole } from "effect/testing";
 
@@ -13,6 +13,10 @@ import { keepStatus } from "./keep-status";
 
 const TestLayer = GitLayer.pipe(Layer.provideMerge(BunServices.layer));
 const sandbox = gitSandbox();
+afterEach(() => {
+  vi.unstubAllEnvs();
+  Reflect.deleteProperty(process.stdout, "isTTY");
+});
 
 /** Keeps me/clean, me/dirty, me/ahead, me/missing and, if asked, me/failed. */
 const setup = (withFailed: boolean): string => {
@@ -156,5 +160,25 @@ it.effect("prints every repo as JSON, with the same fields for each", () =>
     ]);
     const keys = items.map((item) => Object.keys(item).toSorted().join(" "));
     expect(new Set(keys).size).toBe(1);
+  }).pipe(Effect.provide(TestLayer)),
+);
+
+it.effect.each([
+  ["in a terminal", false, true],
+  ["never in JSON", true, false],
+] as const)("colors the output %s", ([, json, colored]) =>
+  Effect.gen(function* () {
+    const config = setup(false);
+    vi.stubEnv("NO_COLOR", "");
+    vi.stubEnv("TERM", "xterm");
+    Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+    yield* keepStatus(Object.assign({ config }, defaults, { json }));
+    const logged = yield* TestConsole.logLines;
+    const output = logged.join("\n");
+    expect(output.includes("\u001B[")).toBe(colored);
+    // Only the state columns: not the name, path or branch.
+    // oxlint-disable-next-line no-control-regex
+    const dirty = /^me\/dirty +\S+\/dirty +main +\u001B\[33mdirty\u001B\[0m /m;
+    expect(dirty.test(output)).toBe(colored);
   }).pipe(Effect.provide(TestLayer)),
 );

@@ -2,6 +2,7 @@ import { Console, Effect, Path } from "effect";
 
 import { envVar } from "../config/path";
 import { syncFrom } from "../keep/status";
+import { makeColors, styleTable } from "../output/color";
 import { printJson } from "../output/json";
 import { tildePath } from "../output/path";
 import { formatTable } from "../output/table";
@@ -130,15 +131,21 @@ export const branchList = Effect.fnUntraced(function* (options: { readonly json:
   const home = yield* envVar("HOME");
   const hasOthers = items.some(({ worktree }) => worktree !== undefined);
   yield* Console.log(
-    formatTable([
-      ["BRANCH", "STATE", "ORIGIN", "AGE", ...(hasOthers ? ["WORKTREE"] : [])],
-      ...items.map(({ branch, isCurrent, state: branchState, origin, age, worktree }) => [
-        `${isCurrent ? "*" : " "} ${branch}`,
-        branchState,
-        describeOrigin(origin),
-        age,
-        ...(worktree === undefined ? [] : [tildePath({ path: worktree, home })]),
-      ]),
-    ]),
+    formatTable({
+      rows: [
+        ["BRANCH", "STATE", "ORIGIN", "AGE", ...(hasOthers ? ["WORKTREE"] : [])],
+        ...items.map(({ branch, isCurrent, state: branchState, origin, age, worktree }) => [
+          `${isCurrent ? "*" : " "} ${branch}`,
+          branchState,
+          describeOrigin(origin),
+          age,
+          ...(worktree === undefined ? [] : [tildePath({ path: worktree, home })]),
+        ]),
+      ],
+      style: styleTable({
+        colors: makeColors({ stream: process.stdout, env: process.env }),
+        stateColumns: [1, 2],
+      }),
+    }),
   );
 });

@@ -3,6 +3,7 @@ import { Console, Effect, Stream } from "effect";
 import type { KeptRepo } from "../keep/resolve";
 import { notRun, runForRepo } from "../keep/run";
 import type { RunReport } from "../keep/run";
+import { makeColors } from "../output/color";
 import { printJson } from "../output/json";
 import { makeProgress } from "../output/progress";
 import { formatSummary } from "../output/summary";
@@ -69,7 +70,9 @@ export const keepRun = Effect.fnUntraced(function* (options: {
     for (const { outcome } of reports.values()) {
       counts[outcome]++;
     }
-    return Console.log(formatSummary(counts));
+    return Console.log(
+      formatSummary({ counts, colors: makeColors({ stream: process.stdout, env: process.env }) }),
+    );
   });
 
   yield* Effect.gen(function* () {
