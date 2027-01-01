@@ -82,6 +82,12 @@ it.each([
     `${HEAD}${entry("a")}\n  # odd\n`,
   ],
   [
+    "an entry that is commented out",
+    `${HEAD}${entry("a")}    # - repo: x/x\n    #   destination: /x\n${entry("b")}`,
+    1,
+    `${HEAD}${entry("a")}    # - repo: x/x\n    #   destination: /x\n`,
+  ],
+  [
     "the comment of the next entry",
     `${HEAD}${entry("a")}    # b\n${entry("b")}`,
     0,

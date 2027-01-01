@@ -1,7 +1,7 @@
 import { Console } from "effect";
 
-/** Works in both zsh and bash. */
-const FUNCTION = `twig() {
+/** Works in both zsh and bash. Without `function`, an alias named twig would be a syntax error. */
+const FUNCTION = `function twig {
   # Only these print a directory to go to.
   case "\${1-} \${2-}" in
     "worktree add" | "worktree remove" | "worktree goto") ;;

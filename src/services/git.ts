@@ -54,6 +54,8 @@ interface Ref {
   readonly checkedOut: boolean;
   /** When it was committed or tagged, e.g. `3 days ago`. */
   readonly age: string;
+  /** Whether it only stands for another ref. */
+  readonly symbolic: boolean;
   /** The full name of the ref a local branch tracks, which may not exist, or `undefined`. */
   readonly upstream: string | undefined;
 }
@@ -811,6 +813,7 @@ export const layer = Layer.effect(
                 {
                   name,
                   checkedOut: worktree !== "",
+                  symbolic: symref !== "",
                   age,
                   upstream: upstream === "" ? undefined : upstream,
                 },

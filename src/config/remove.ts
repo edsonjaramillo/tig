@@ -63,8 +63,14 @@ const removeEntry = (text: string, index: number): string | undefined => {
   const isComment = (line: string) => line.search(/\S/) === column && line[column] === "#";
   const isBlankAbove = (position: number) => skipAbove(text, position, isBlank) < position;
   const comments = skipAbove(text, start, isComment);
+  const isDisabledEntry =
+    /^\s*#\s*(?:-\s+)?(?:repo|destination|branch|post_clone|post_pull):/m.test(
+      text.slice(comments, start),
+    );
   // Otherwise they could be about the whole list.
-  if (isBlankAbove(comments) || (index > 0 && linesOf(items[index - 1])?.end === comments)) {
+  const isSeparate =
+    isBlankAbove(comments) || (index > 0 && linesOf(items[index - 1])?.end === comments);
+  if (isSeparate && !isDisabledEntry) {
     start = comments;
   }
 

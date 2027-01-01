@@ -6,7 +6,7 @@ import { Git } from "../services/git";
 import { blocker, checkCommits, checkNotDefault, isUsing } from "./branch-checks";
 import type { Problem } from "./branch-checks";
 import { findAmong } from "./branch-lookup";
-import { CommandError } from "./failure";
+import { AlreadyReported, CommandError } from "./failure";
 import { loadRepoState } from "./repo-state";
 import type { RepoState } from "./repo-state";
 
@@ -75,7 +75,10 @@ const checkBranch = Effect.fnUntraced(function* (
   return { branch, commit, isOnOrigin, problems };
 });
 
-/** Deletes branches that passed the checks, printing how to restore each one. */
+/**
+ * Deletes branches that passed the checks, printing how to restore each one. Goes on if one can't be
+ * deleted, and fails at the end.
+ */
 const deleteAll = Effect.fnUntraced(
   function* (
     dir: string,
@@ -87,6 +90,7 @@ const deleteAll = Effect.fnUntraced(
     dryRun: boolean,
   ) {
     const git = yield* Git;
+    let hasFailed = false;
     for (const { branch, commit, isOnOrigin } of branches) {
       const { hash } = yield* git.describeCommit(dir, commit);
       const onOrigin = isOnOrigin ? `\norigin/${branch} is not deleted` : "";
@@ -94,10 +98,27 @@ const deleteAll = Effect.fnUntraced(
         yield* Console.error(`would delete branch ${branch} at ${hash}${onOrigin}`);
         continue;
       }
-      yield* git.deleteBranch(dir, branch);
+      // Checking many branches takes a while, and new commits weren't checked.
+      const latest = yield* git.resolveCommit(dir, `refs/heads/${branch}`);
+      const problem =
+        latest === commit
+          ? yield* git.deleteBranch(dir, branch).pipe(
+              Effect.as(undefined),
+              // Git refuses branches in use, also by a worktree that can't be checked.
+              Effect.catch(({ message }) => Effect.succeed(message)),
+            )
+          : "it changed in the meantime; try again";
+      if (problem !== undefined) {
+        hasFailed = true;
+        yield* Console.error(`can't delete branch ${branch}: ${problem}`);
+        continue;
+      }
       yield* Console.error(
         `deleted branch ${branch} at ${hash}; restore it with: git branch ${branch} ${hash}${onOrigin}`,
       );
+    }
+    if (hasFailed) {
+      return yield* AlreadyReported.make();
     }
   },
   // An interruption must not hide how to restore a branch.
@@ -161,8 +182,12 @@ export const branchDeleteMerged = Effect.fnUntraced(function* ({
     });
   }
 
+  const refs = yield* git.refs(dir);
+  const aliases = new Set(refs.flatMap(({ name, symbolic }) => (symbolic ? [name] : [])));
   const candidates = [...local].filter(
     ([branch, commit]) =>
+      // Such as a master that stands for main.
+      !aliases.has(`refs/heads/${branch}`) &&
       branch !== originHead &&
       branch !== currentBranch &&
       // Probably new and still unused.
@@ -171,7 +196,10 @@ export const branchDeleteMerged = Effect.fnUntraced(function* ({
   const merged = yield* Effect.filter(
     candidates,
     Effect.fnUntraced(function* ([branch, commit]) {
-      const users = yield* Effect.filter(worktrees, (worktree) => isUsing(worktree, branch));
+      const users = yield* Effect.filter(worktrees, (worktree) =>
+        // A broken worktree shouldn't be in the way of the rest.
+        isUsing(worktree, branch).pipe(Effect.orElseSucceed(() => false)),
+      );
       return users.length === 0 && (yield* git.isMerged(dir, { commit, into: tip }));
     }),
     { concurrency: 8 },

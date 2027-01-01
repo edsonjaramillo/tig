@@ -48,6 +48,11 @@ it.effect("prints nothing to stdout if there is no such worktree", () =>
     expect(invalid.message).toBe('"" is not a valid branch name');
     const linked = join(root, "linked");
     git(proj, "worktree", "add", "-q", linked, "x");
+    git(linked, "bisect", "start");
+    git(linked, "switch", "-q", "--detach");
+    const busy = yield* Effect.flip(printPath(proj, "x"));
+    expect(busy.message).toBe(`x is in use by an unfinished rebase or bisect at ${linked}`);
+    git(linked, "bisect", "reset");
     rmSync(linked, { recursive: true });
     const gone = yield* Effect.flip(printPath(proj, "x"));
     expect(gone.message).toBe(
